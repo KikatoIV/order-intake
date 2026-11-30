@@ -213,6 +213,7 @@ a:hover {
   background: $color-surface;
   border: 1px solid $color-border;
   border-radius: $radius-lg;
+  overflow: hidden;
 }
 
 .section,
@@ -229,7 +230,23 @@ a:hover {
 }
 
 .section-head {
-  padding: $space-4 $space-5 0;
+  padding: $space-4 $space-5 $space-3;
+}
+
+.section > h2 {
+  margin-bottom: $space-3;
+}
+
+fieldset > legend {
+  margin-bottom: $space-3;
+}
+
+.field + .actions {
+  margin-top: $space-3;
+}
+
+fieldset > .btn {
+  align-self: flex-start;
 }
 
 .empty {
@@ -352,6 +369,12 @@ a:hover {
   color: $color-info;
 }
 
+.banner-warning {
+  background: $color-warning-bg;
+  border-color: $color-warning;
+  color: $color-warning;
+}
+
 .banner ul {
   margin: 0;
   padding-left: 1.2rem;
@@ -419,6 +442,15 @@ a:hover {
 
 .data-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.data-table .num {
+  text-align: right;
+}
+
+.data-table td.mono {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .click-row {
@@ -626,6 +658,43 @@ fieldset {
   gap: $space-3;
 }
 
+.comment-form .field {
+  align-self: stretch;
+}
+
+.actions-gap {
+  margin-top: $space-3;
+}
+
+.changed {
+  margin-left: $space-2;
+  color: $color-warning;
+  font-size: $text-xs;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.snapshot-meta {
+  margin: 0 0 $space-3;
+}
+
+.detail-meta-row {
+  display: grid;
+  gap: $space-4;
+  margin-top: $space-4;
+}
+
+.order-ref-row {
+  display: grid;
+  gap: $space-4;
+}
+
+.customer-grid {
+  display: grid;
+  gap: $space-3;
+}
+
 @media (max-width: 860px) {
   .topbar,
   .topbar-rest,
@@ -668,11 +737,28 @@ fieldset {
     content: attr(data-label);
     color: $color-muted;
     font-size: $text-sm;
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   .totals,
   .preview div,
   .totals div {
     min-width: 0;
+  }
+}
+
+@media (min-width: 861px) {
+  .detail-meta-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .customer-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .order-ref-row {
+    grid-template-columns: 1fr minmax(8rem, 12rem);
+    align-items: start;
   }
 }

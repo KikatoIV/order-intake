@@ -95,8 +95,8 @@ public sealed class OrderDbContext : DbContext
         line.HasKey(item => item.Id);
         line.Property(item => item.Id).ValueGeneratedNever();
         line.Property<Guid>("OrderId");
-        line.Property(item => item.Sku).IsRequired();
-        line.Property(item => item.Name).IsRequired();
+        line.Property(item => item.Sku).HasMaxLength(64).IsRequired();
+        line.Property(item => item.Name).HasMaxLength(200).IsRequired();
         line.Property(item => item.Quantity).IsRequired();
         line.Property(item => item.UnitPrice).IsRequired();
         line.Property(item => item.LineTotal).IsRequired();
@@ -136,8 +136,8 @@ public sealed class OrderDbContext : DbContext
         proposed.Property<Guid>("UpdateRequestId");
         proposed.HasKey("UpdateRequestId", nameof(ProposedLine.Position));
         proposed.Property(item => item.Position).ValueGeneratedNever();
-        proposed.Property(item => item.Sku).IsRequired();
-        proposed.Property(item => item.Name).IsRequired();
+        proposed.Property(item => item.Sku).HasMaxLength(64).IsRequired();
+        proposed.Property(item => item.Name).HasMaxLength(200).IsRequired();
         proposed.Property(item => item.Quantity).IsRequired();
         proposed.Property(item => item.UnitPrice).IsRequired();
         proposed.Property(item => item.LineTotal).IsRequired();

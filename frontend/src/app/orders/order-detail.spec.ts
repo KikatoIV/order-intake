@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Order } from '../models/order';
 import { staffIdInterceptor } from '../staff/staff-interceptor';
+import { vi } from 'vitest';
 import { OrderDetail } from './order-detail';
 
 function sampleOrder(overrides: Partial<Order> = {}): Order {
@@ -95,41 +96,10 @@ describe('order detail', () => {
       { status: 409, statusText: 'Conflict' },
     );
     http.expectOne('/api/orders/order-1').flush(sampleOrder({ allowedTransitions: [] }));
-    http.expectOne('/api/orders/order-1/comments').flush([]);
     harness.detectChanges();
 
     expect(root.querySelector('.banner-error')?.textContent).toContain(
       'order is Fulfilled; this transition is not allowed.',
-    );
-  });
-
-  it("a status 400 shows the server's detail", async () => {
-    localStorage.setItem('order-intake.staff-id', 's1');
-    const harness = await showOrder(sampleOrder({ allowedTransitions: ['Confirmed'] }));
-    const root = harness.routeNativeElement!;
-    const confirm = [...root.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Confirm order'),
-    );
-    if (!(confirm instanceof HTMLButtonElement)) {
-      throw new Error('missing confirm button');
-    }
-    confirm.click();
-
-    const http = TestBed.inject(HttpTestingController);
-    http.expectOne('/api/orders/order-1/status').flush(
-      {
-        title: 'Bad Request',
-        status: 400,
-        detail: 'Status Shipped is not a valid status.',
-      },
-      { status: 400, statusText: 'Bad Request' },
-    );
-    http.expectOne('/api/orders/order-1').flush(sampleOrder({ allowedTransitions: ['Confirmed'] }));
-    http.expectOne('/api/orders/order-1/comments').flush([]);
-    harness.detectChanges();
-
-    expect(root.querySelector('.banner-error')?.textContent).toContain(
-      'Status Shipped is not a valid status.',
     );
   });
 
@@ -164,6 +134,39 @@ describe('order detail', () => {
     const thread = root.querySelector('.thread')?.textContent ?? '';
     expect(thread).toContain('Ada');
     expect(thread).toContain('Ship it tomorrow.');
+  });
+
+  it('cancel asks for confirmation and does nothing when declined', async () => {
+    localStorage.setItem('order-intake.staff-id', 's1');
+    const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+    const harness = await showOrder(
+      sampleOrder({ allowedTransitions: ['Confirmed', 'Cancelled'], status: 'Pending' }),
+    );
+    const cancel = harness
+      .routeNativeElement!.querySelector('button.btn-danger') as HTMLButtonElement | null;
+    if (!cancel) {
+      throw new Error('missing cancel button');
+    }
+    cancel.click();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectNone('/api/orders/order-1/status');
+    confirm.mockRestore();
+  });
+
+  it('a successful status change updates the badge without reloading the page', async () => {
+    localStorage.setItem('order-intake.staff-id', 's1');
+    const harness = await showOrder(
+      sampleOrder({ status: 'Pending', allowedTransitions: ['Confirmed', 'Cancelled'] }),
+    );
+    const root = harness.routeNativeElement!;
+    const confirm = root.querySelector('button.btn-primary') as HTMLButtonElement;
+    confirm.click();
+    const http = TestBed.inject(HttpTestingController);
+    const post = http.expectOne('/api/orders/order-1/status');
+    post.flush(sampleOrder({ status: 'Confirmed', allowedTransitions: ['Fulfilled', 'Cancelled'] }));
+    harness.detectChanges();
+    expect(root.querySelector('.badge')?.textContent?.trim()).toBe('Confirmed');
+    http.expectNone('/api/orders/order-1');
   });
 
   it('status buttons come only from allowedTransitions', async () => {

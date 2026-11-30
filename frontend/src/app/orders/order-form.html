@@ -30,6 +30,7 @@
 }
 
 <form class="panel form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <div class="order-ref-row">
   <div class="field" [class.field-invalid]="invalid('externalRef')">
     <label for="externalRef">External ref</label>
     <input
@@ -51,7 +52,7 @@
 
   <fieldset>
     <legend>Customer</legend>
-    <div class="stack" formGroupName="customer">
+    <div class="customer-grid" formGroupName="customer">
       <div class="field" [class.field-invalid]="invalid('customer.id')">
         <label for="customer-id">Customer id</label>
         <input
@@ -135,6 +136,7 @@
     @if (invalid('currency')) {
       <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
     }
+  </div>
   </div>
 
   <fieldset [attr.aria-describedby]="linesError() ? 'lines-error' : null">

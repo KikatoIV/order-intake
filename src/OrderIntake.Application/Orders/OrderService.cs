@@ -123,7 +123,7 @@ public sealed class OrderService
         DateTime now,
         CancellationToken cancellationToken)
     {
-        while (true)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
             try
             {
@@ -142,6 +142,8 @@ public sealed class OrderService
                     ?? throw new InvalidOperationException("The order could not be reloaded after a concurrent update.");
             }
         }
+
+        return await ResolveExistingAsync(existing, prepared, staff, comment, now, cancellationToken);
     }
 
     private async Task<SubmitOrderResult> ResolveExistingAsync(
@@ -157,7 +159,7 @@ public sealed class OrderService
 
         if (existing.Status != OrderStatus.Pending)
             throw new UpdateConflictException(
-                $"order is {existing.Status}; changes can't be requested.",
+                $"Order {existing.ExternalRef} is {existing.Status}; changes can't be requested.",
                 existing.Id);
 
         if (staff.Id == existing.CreatedByStaffId)

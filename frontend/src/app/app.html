@@ -12,8 +12,10 @@
         >
         <a routerLink="/inbox" routerLinkActive="active">
           Inbox
-          <span class="nav-count">{{ inbox.items().length }}</span>
-          <span class="visually-hidden">pending updates</span>
+          @if (inbox.items().length > 0) {
+            <span class="nav-count">{{ inbox.items().length }}</span>
+            <span class="visually-hidden">pending updates</span>
+          }
         </a>
         <a class="btn btn-primary" routerLink="/orders/new">New order</a>
       </nav>

@@ -1,7 +1,7 @@
 <div class="page-head">
   <h1>Inbox</h1>
   <p class="lede">
-    Pending changes on orders you created. Compare the lines, then accept or reject.
+    Pending changes on orders you created. Compare current and proposed, then accept or reject.
   </p>
 </div>
 
@@ -41,20 +41,32 @@
 
         <div class="compare">
           <section>
-            <h3>Current · {{ item.current.currency }}</h3>
+            <h3>Current</h3>
             <ng-container
-              [ngTemplateOutlet]="linesTable"
-              [ngTemplateOutletContext]="{ side: item.current, caption: 'Current lines' }"
+              [ngTemplateOutlet]="orderSide"
+              [ngTemplateOutletContext]="{
+                side: item.current,
+                caption: 'Current order',
+                compare: item.proposed,
+              }"
             />
           </section>
           <section>
-            <h3>Proposed · {{ item.proposed.currency }}</h3>
+            <h3>Proposed</h3>
             <ng-container
-              [ngTemplateOutlet]="linesTable"
-              [ngTemplateOutletContext]="{ side: item.proposed, caption: 'Proposed lines' }"
+              [ngTemplateOutlet]="orderSide"
+              [ngTemplateOutletContext]="{
+                side: item.proposed,
+                caption: 'Proposed order',
+                compare: item.current,
+              }"
             />
           </section>
         </div>
+
+        @if (linesUnchanged(item)) {
+          <p class="muted">Lines unchanged</p>
+        }
 
         @if (itemErrors()[item.id]; as itemError) {
           <div class="banner banner-error" role="alert">
@@ -69,14 +81,16 @@
           <textarea
             [id]="'decision-' + item.id"
             rows="2"
+            maxlength="1000"
             [value]="comments()[item.id] ?? ''"
             (input)="onComment(item.id, $event)"
           ></textarea>
         </div>
-        <div class="actions">
+        <div class="actions actions-gap">
           <button
             type="button"
             class="btn btn-primary"
+            [attr.aria-label]="'Accept changes to ' + item.externalRef"
             [disabled]="decidingId() === item.id"
             (click)="decide(item.id, 'accept')"
           >
@@ -85,6 +99,7 @@
           <button
             type="button"
             class="btn btn-danger"
+            [attr.aria-label]="'Reject changes to ' + item.externalRef"
             [disabled]="decidingId() === item.id"
             (click)="decide(item.id, 'reject')"
           >
@@ -96,12 +111,48 @@
   </div>
 }
 
-<ng-template #linesTable let-side="side" let-caption="caption">
+<ng-template
+  #orderSide
+  let-side="side"
+  let-caption="caption"
+  let-compare="compare"
+>
+  <dl class="meta snapshot-meta">
+    <dt>Customer id</dt>
+    <dd class="mono">
+      {{ side.customer.id }}
+      @if (side.customer.id !== compare.customer.id) {
+        <span class="changed">Changed</span>
+      }
+    </dd>
+    <dt>Name</dt>
+    <dd>
+      {{ side.customer.name }}
+      @if (side.customer.name !== compare.customer.name) {
+        <span class="changed">Changed</span>
+      }
+    </dd>
+    <dt>Email</dt>
+    <dd>
+      {{ side.customer.email }}
+      @if (side.customer.email !== compare.customer.email) {
+        <span class="changed">Changed</span>
+      }
+    </dd>
+    <dt>Currency</dt>
+    <dd>{{ side.currency }}</dd>
+    <dt>Notes</dt>
+    <dd class="notes">
+      {{ notesText(side.notes) }}
+      @if ((side.notes ?? '').trim() !== (compare.notes ?? '').trim()) {
+        <span class="changed">Changed</span>
+      }
+    </dd>
+  </dl>
+
   <table class="data-table">
     <caption class="visually-hidden">
-      {{
-        caption
-      }}
+      {{ caption }}
     </caption>
     <thead>
       <tr>

@@ -63,12 +63,17 @@ export interface PricedLine {
   lineTotal?: number;
 }
 
-export interface MoneySide {
+export interface OrderSnapshot {
+  customer: Customer;
   currency: string;
+  notes: string | null;
   lines: PricedLine[];
   subtotal?: number;
   total?: number;
 }
+
+/** @deprecated Use OrderSnapshot — kept as alias during inbox API rename. */
+export type MoneySide = OrderSnapshot;
 
 export interface UpdateRequest {
   id: string;
@@ -93,8 +98,8 @@ export interface InboxItem {
   requester: StaffRef;
   comment: string | null;
   createdAt: string;
-  current: MoneySide;
-  proposed: MoneySide;
+  current: OrderSnapshot;
+  proposed: OrderSnapshot;
 }
 
 export interface DecisionResult {

@@ -137,6 +137,10 @@ public sealed class Order
         {
             Add("lines", "At least one line is required.");
         }
+        else if (lines.Count > 100)
+        {
+            Add("lines", "At most 100 lines.");
+        }
         else
         {
             var seenSkus = new HashSet<string>(StringComparer.Ordinal);
@@ -153,11 +157,15 @@ public sealed class Order
                 var lineName = line.Name?.Trim() ?? "";
                 if (sku.Length == 0)
                     Add($"lines[{i}].sku", "SKU is required.");
+                else if (sku.Length > 64)
+                    Add($"lines[{i}].sku", "SKU must be 64 characters or fewer.");
                 else if (!seenSkus.Add(sku))
                     Add($"lines[{i}].sku", "Duplicate SKU.");
 
                 if (lineName.Length == 0)
                     Add($"lines[{i}].name", "Line name is required.");
+                else if (lineName.Length > 200)
+                    Add($"lines[{i}].name", "Line name must be 200 characters or fewer.");
 
                 if (line.Quantity is not > 0)
                     Add($"lines[{i}].quantity", "Quantity must be a positive integer.");
@@ -224,7 +232,7 @@ public sealed class Order
     public UpdateRequest AddPendingRequest(PreparedOrder prepared, Guid requestedByStaffId, string? comment, DateTime now)
     {
         if (Status != OrderStatus.Pending)
-            throw new UpdateConflictException($"order is {Status}; changes can't be requested.");
+            throw new UpdateConflictException($"Order {ExternalRef} is {Status}; changes can't be requested.");
 
         var request = UpdateRequest.Pending(prepared, requestedByStaffId, comment, Utc(now));
         _updateRequests.Add(request);
@@ -236,12 +244,13 @@ public sealed class Order
     public UpdateRequest ApplyOwnerChange(PreparedOrder prepared, string? comment, DateTime now)
     {
         if (Status != OrderStatus.Pending)
-            throw new UpdateConflictException($"order is {Status}; changes can't be requested.");
+            throw new UpdateConflictException($"Order {ExternalRef} is {Status}; changes can't be requested.");
 
         var stamped = Utc(now);
         var request = UpdateRequest.AutoApplied(prepared, CreatedByStaffId, comment, stamped);
         _updateRequests.Add(request);
         ApplyCore(prepared, stamped);
+        SupersedeOthers(request.Id, CreatedByStaffId, stamped);
         return request;
     }
 
@@ -254,7 +263,7 @@ public sealed class Order
         if (request.Status != UpdateRequestStatus.Pending)
             throw new UpdateConflictException($"This update request is already {request.Status}.");
         if (Status != OrderStatus.Pending)
-            throw new UpdateConflictException($"order is {Status}; changes can't be requested.");
+            throw new UpdateConflictException($"Order {ExternalRef} is {Status}; changes can't be requested.");
 
         var stamped = Utc(now);
         var prepared = Prepare(

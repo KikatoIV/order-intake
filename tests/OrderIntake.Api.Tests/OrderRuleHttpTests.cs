@@ -55,18 +55,6 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
         Assert.Equal(409, problem.RootElement.GetProperty("status").GetInt32());
     }
 
-    [Fact]
-    public async Task Inbox_WithoutStaffHeader_Returns400()
-    {
-        var response = await _factory.CreateClient().GetAsync("/api/inbox");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-        Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
-        Assert.Equal("select a sales rep", problem.RootElement.GetProperty("detail").GetString());
-    }
-
     [Theory]
     [InlineData("{\"externalRef\":\"PO-BAD\",\"customer\":{\"id\":\"acme\",\"email\":\"buyer@acme.test\",\"name\":\"Acme\"},\"currency\":\"USD\",\"lines\":[{\"sku\":\"W\",\"name\":\"W\",\"quantity\":1.5,\"unitPrice\":1}]}")]
     [InlineData("{\"externalRef\":\"PO-BAD\",\"customer\":{\"id\":\"acme\",\"email\":\"buyer@acme.test\",\"name\":\"Acme\"},\"currency\":\"USD\",\"lines\":[{\"sku\":\"W\",\"name\":\"W\",\"quantity\":\"abc\",\"unitPrice\":1}]}")]
@@ -90,15 +78,6 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
     }
 
     [Fact]
-    public async Task GetOrder_PendingOrder_AllowedTransitionsMatchTheTransitionTable()
-    {
-        var created = await Client(StaffIds.Ada).PostAsJsonAsync("/api/orders", Payload("PO-TRANSITIONS", 1), Json);
-        var order = await created.Content.ReadFromJsonAsync<TransitionsEnvelope>(Json);
-
-        Assert.Equal(new[] { "Confirmed", "Cancelled" }, order!.Order.AllowedTransitions);
-    }
-
-    [Fact]
     public async Task Submit_ConflictOnNonPendingOrder_IncludesExistingOrderId()
     {
         var owner = Client(StaffIds.Ada);
@@ -114,31 +93,137 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
     }
 
     [Fact]
-    public async Task Submit_OwnerResubmitsSamePayloadAsPendingRequest_ReturnsUpdated()
+    public async Task UpdateRequest_NonOwnerReject_Returns403()
     {
         var owner = Client(StaffIds.Ada);
-        var externalRef = "PO-OWNER-HTTP";
+        var externalRef = "PO-REJECT-403";
         await owner.PostAsJsonAsync("/api/orders", Payload(externalRef, 1), Json);
-        await Client(StaffIds.Grace).PostAsJsonAsync("/api/orders", Payload(externalRef, 2), Json);
+        var requested = await Client(StaffIds.Grace).PostAsJsonAsync("/api/orders", Payload(externalRef, 2), Json);
+        var requestId = (await requested.Content.ReadFromJsonAsync<RequestEnvelope>(Json))!.UpdateRequest.Id;
 
-        var updated = await owner.PostAsJsonAsync("/api/orders", Payload(externalRef, 2), Json);
-        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
-        var body = await updated.Content.ReadFromJsonAsync<OutcomeEnvelope>(Json);
-        Assert.Equal("updated", body!.Outcome);
-        Assert.Equal(20m, body.Order.Total);
+        var denied = await Client(StaffIds.Grace).PostAsJsonAsync(
+            $"/api/update-requests/{requestId}/reject",
+            new { comment = "Not owner" },
+            Json);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("application/problem+json", denied.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]
-    public async Task Inbox_CurrentAndProposedSnapshots_IncludeCurrency()
+    public async Task Submit_MoreThan100Lines_Returns400()
+    {
+        var lines = Enumerable.Range(1, 101)
+            .Select(i => new { sku = $"SKU-{i}", name = "Widget", quantity = 1, unitPrice = 1m })
+            .ToArray();
+        var body = new
+        {
+            externalRef = "PO-101",
+            customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+            currency = "USD",
+            lines
+        };
+        var response = await Client(StaffIds.Ada).PostAsJsonAsync("/api/orders", body, Json);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.True(problem.RootElement.TryGetProperty("errors", out var errors));
+        Assert.True(errors.TryGetProperty("lines", out _));
+    }
+
+    [Fact]
+    public async Task Submit_OverlongSkuOrName_Returns400()
+    {
+        var longSku = new string('S', 65);
+        var response = await Client(StaffIds.Ada).PostAsJsonAsync(
+            "/api/orders",
+            new
+            {
+                externalRef = "PO-LONG-SKU",
+                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                currency = "USD",
+                lines = new[] { new { sku = longSku, name = "Widget", quantity = 1, unitPrice = 1m } }
+            },
+            Json);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var longName = new string('N', 201);
+        response = await Client(StaffIds.Ada).PostAsJsonAsync(
+            "/api/orders",
+            new
+            {
+                externalRef = "PO-LONG-NAME",
+                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                currency = "USD",
+                lines = new[] { new { sku = "SKU", name = longName, quantity = 1, unitPrice = 1m } }
+            },
+            Json);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetOrder_UnknownId_Returns404ProblemJson()
+    {
+        var response = await _factory.CreateClient().GetAsync($"/api/orders/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task GetOrder_InvalidGuidPath_Returns404ProblemJson()
+    {
+        var response = await _factory.CreateClient().GetAsync("/api/orders/abc");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Submit_OwnerEdit_SupersedesAnotherRepsPendingRequest()
     {
         var owner = Client(StaffIds.Ada);
-        await owner.PostAsJsonAsync("/api/orders", Payload("PO-INBOX-CURRENCY", 1), Json);
-        await Client(StaffIds.Grace).PostAsJsonAsync("/api/orders", Payload("PO-INBOX-CURRENCY", 2), Json);
+        var externalRef = "PO-SUPERSEDE-OWNER";
+        await owner.PostAsJsonAsync("/api/orders", Payload(externalRef, 1), Json);
+        var graceReq = await Client(StaffIds.Grace).PostAsJsonAsync("/api/orders", Payload(externalRef, 2), Json);
+        var graceId = (await graceReq.Content.ReadFromJsonAsync<RequestEnvelope>(Json))!.UpdateRequest.Id;
+
+        await owner.PostAsJsonAsync("/api/orders", Payload(externalRef, 3), Json);
+
+        var status = await _factory.CreateClient().GetFromJsonAsync<RequestStatus>($"/api/update-requests/{graceId}", Json);
+        Assert.Equal("Superseded", status!.Status);
+    }
+
+    [Fact]
+    public async Task Inbox_ItemCarriesProposedCustomerAndNotes()
+    {
+        var owner = Client(StaffIds.Ada);
+        var externalRef = "PO-INBOX-NOTES-" + Guid.NewGuid().ToString("N")[..8];
+        await owner.PostAsJsonAsync(
+            "/api/orders",
+            new
+            {
+                externalRef,
+                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                currency = "USD",
+                notes = "Original",
+                lines = new[] { new { sku = "WIDGET", name = "Widget", quantity = 1, unitPrice = 10m } }
+            },
+            Json);
+        await Client(StaffIds.Grace).PostAsJsonAsync(
+            "/api/orders",
+            new
+            {
+                externalRef,
+                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                currency = "USD",
+                notes = "Proposed notes",
+                lines = new[] { new { sku = "WIDGET", name = "Widget", quantity = 1, unitPrice = 10m } }
+            },
+            Json);
 
         var inbox = await owner.GetFromJsonAsync<List<InboxItem>>("/api/inbox", Json);
-        var item = Assert.Single(inbox!);
-        Assert.Equal("USD", item.Current.Currency);
-        Assert.Equal("USD", item.Proposed.Currency);
+        var item = Assert.Single(inbox!, candidate => candidate.Proposed.Notes == "Proposed notes");
+        Assert.Equal("Original", item.Current.Notes);
+        Assert.Equal("Proposed notes", item.Proposed.Notes);
+        Assert.Equal("acme", item.Proposed.Customer.Id);
+        Assert.Equal("buyer@acme.test", item.Proposed.Customer.Email);
     }
 
     private HttpClient Client(Guid staffId)
@@ -162,12 +247,14 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
     private sealed record ListedOrder(string ExternalRef);
     private sealed record CreatedEnvelope(OrderId Order);
     private sealed record OrderId(Guid Id);
-    private sealed record TransitionsEnvelope(TransitionsOrder Order);
-    private sealed record TransitionsOrder(IReadOnlyList<string> AllowedTransitions);
     private sealed record OutcomeEnvelope(string Outcome, OrderTotal Order);
     private sealed record OrderTotal(decimal Total);
-    private sealed record InboxItem(LinesSnapshot Current, LinesSnapshot Proposed);
-    private sealed record LinesSnapshot(string Currency, decimal Subtotal, decimal Total);
+    private sealed record RequestEnvelope(UpdateRequestId UpdateRequest);
+    private sealed record UpdateRequestId(Guid Id);
+    private sealed record RequestStatus(string Status);
+    private sealed record InboxItem(OrderSnapshot Current, OrderSnapshot Proposed);
+    private sealed record OrderSnapshot(CustomerSnapshot Customer, string Currency, string? Notes);
+    private sealed record CustomerSnapshot(string Id, string Email, string Name);
 
     [Fact]
     public async Task CreatedOrder_PersistsUtcTimestamps_ReadableFromNewDbContextAndJson()

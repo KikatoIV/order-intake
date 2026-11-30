@@ -4,6 +4,7 @@ import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { ApiError, errorMessage } from '../api/api-error';
 import { OrdersApi } from '../api/orders-api';
+import { Customer, InboxItem } from '../models/order';
 import { InboxStore } from './inbox-store';
 import { formatMoney } from '../orders/money';
 import { CurrentStaff } from '../staff/current-staff';
@@ -67,6 +68,40 @@ export class InboxPage {
 
   protected moneyText(amount: number | undefined, currency: string): string {
     return typeof amount === 'number' ? formatMoney(amount, currency) : '—';
+  }
+
+  protected customerChanged(item: InboxItem, field: keyof Customer): boolean {
+    return item.current.customer[field] !== item.proposed.customer[field];
+  }
+
+  protected notesChanged(item: InboxItem): boolean {
+    return (item.current.notes ?? '').trim() !== (item.proposed.notes ?? '').trim();
+  }
+
+  protected linesUnchanged(item: InboxItem): boolean {
+    const current = item.current.lines;
+    const proposed = item.proposed.lines;
+    if (current.length !== proposed.length) {
+      return false;
+    }
+    for (let i = 0; i < current.length; i++) {
+      const a = current[i];
+      const b = proposed[i];
+      if (
+        a.sku !== b.sku ||
+        a.name !== b.name ||
+        a.quantity !== b.quantity ||
+        a.unitPrice !== b.unitPrice
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  protected notesText(notes: string | null | undefined): string {
+    const trimmed = notes?.trim() ?? '';
+    return trimmed === '' ? 'No notes' : trimmed;
   }
 
   private clearItemError(id: string): void {
