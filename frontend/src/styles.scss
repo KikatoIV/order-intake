@@ -460,7 +460,8 @@ fieldset > .btn {
 }
 
 .compare .data-table td.mono {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .click-row {
