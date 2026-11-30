@@ -80,11 +80,11 @@ Validation lives in the same place: at least one line, positive whole-number qua
 
 The table lives in one place in the domain. The API returns `allowedTransitions` with every order, so the UI only shows buttons that will work. A blocked change returns `409` with a message naming the current status and the allowed options. Asking for the status an order already has is a harmless `200`, so retries are safe. An integer version on the order catches two people changing it at the same moment; the second one gets a `409` and can refresh.
 
-`GET /api/orders` sorts by `createdAt` descending, then SQLite `rowid`, so ties have a stable order.
+`GET /api/orders` and the inbox list sort by `createdAt` descending, then order `Id`, so ties have a stable order.
 
 ## Errors
 
-Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
+Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Handled client errors log at **Information** or **Warning** with status, method, path and detail only — no stack trace. Unhandled failures still surface as **500** and log at **Error** with the stack. EF SQL/update noise and duplicate exception-handler middleware lines for handled cases are suppressed via log levels. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
 
 ## Rate limiting
 
@@ -92,7 +92,7 @@ The brief has no authentication, so the only protection is ASP.NET Core's built-
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **63 tests total:** 31 Domain, 8 Application, 24 API.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **64 tests total:** 31 Domain, 8 Application, 25 API.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.

@@ -51,7 +51,6 @@ public sealed class OrderDbContext : DbContext
         order.Property(item => item.Subtotal).IsRequired();
         order.Property(item => item.Total).IsRequired();
         order.Property(item => item.CreatedByStaffId).IsRequired();
-        order.Property<long>("SqliteRowId").HasColumnName("rowid");
         order.Property(item => item.CreatedAt).HasConversion(UtcDateTimeConversions.DateTimeToText).IsRequired();
         order.Property(item => item.UpdatedAt).HasConversion(UtcDateTimeConversions.DateTimeToText).IsRequired();
         order.Property(item => item.Version).IsConcurrencyToken();
