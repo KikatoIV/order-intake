@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, Location } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
@@ -17,6 +17,7 @@ import { formatMoney } from './money';
 export class OrderDetail {
   private readonly api = inject(OrdersApi);
   private readonly route = inject(ActivatedRoute);
+  private readonly location = inject(Location);
   private readonly title = inject(Title);
 
   protected readonly staff = inject(CurrentStaff);
@@ -78,6 +79,7 @@ export class OrderDetail {
       error: (error: ApiError) => {
         this.updating.set(false);
         this.statusError.set(errorMessage(error));
+        this.reload();
       },
     });
   }
@@ -202,7 +204,7 @@ export class OrderDetail {
   }
 
   private readNotice(id: string): string | null {
-    const state = history.state as { notice?: unknown; noticeOrderId?: unknown } | null;
+    const state = this.location.getState() as { notice?: unknown; noticeOrderId?: unknown } | null;
     if (typeof state?.notice === 'string' && state.noticeOrderId === id) {
       return state.notice;
     }

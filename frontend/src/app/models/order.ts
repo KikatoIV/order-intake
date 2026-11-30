@@ -84,8 +84,6 @@ export interface CreateOrderResult {
   outcome: CreateOutcome;
   message: string;
   order: Order;
-  replayed: boolean;
-  location: string | null;
 }
 
 export interface InboxItem {

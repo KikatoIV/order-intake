@@ -5,8 +5,7 @@ import { RouterLink } from '@angular/router';
 import { ApiError, errorMessage } from '../api/api-error';
 import { OrdersApi } from '../api/orders-api';
 import { InboxStore } from './inbox-store';
-import { MoneySide, PricedLine } from '../models/order';
-import { formatMoney, previewTotals, roundMoney } from '../orders/money';
+import { formatMoney } from '../orders/money';
 import { CurrentStaff } from '../staff/current-staff';
 
 @Component({
@@ -29,6 +28,7 @@ export class InboxPage {
 
   constructor() {
     this.title.setTitle('Inbox · Order intake');
+    this.inbox.refresh();
   }
 
   protected onComment(id: string, event: Event): void {
@@ -65,18 +65,8 @@ export class InboxPage {
     });
   }
 
-  protected lineAmount(line: PricedLine): number {
-    return typeof line.lineTotal === 'number'
-      ? line.lineTotal
-      : roundMoney(line.quantity * line.unitPrice);
-  }
-
-  protected sideTotals(side: MoneySide): { subtotal: number; total: number } {
-    const preview = previewTotals(side.lines ?? []);
-    return {
-      subtotal: typeof side.subtotal === 'number' ? side.subtotal : preview.subtotal,
-      total: typeof side.total === 'number' ? side.total : preview.total,
-    };
+  protected moneyText(amount: number | undefined, currency: string): string {
+    return typeof amount === 'number' ? formatMoney(amount, currency) : '—';
   }
 
   private clearItemError(id: string): void {

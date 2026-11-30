@@ -1,7 +1,4 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router } from '@angular/router';
-import { filter } from 'rxjs';
 import { ApiError } from '../api/api-error';
 import { OrdersApi } from '../api/orders-api';
 import { InboxItem, MoneySide } from '../models/order';
@@ -11,22 +8,12 @@ import { CurrentStaff } from '../staff/current-staff';
 export class InboxStore {
   private readonly api = inject(OrdersApi);
   private readonly staff = inject(CurrentStaff);
-  private readonly router = inject(Router);
 
   readonly items = signal<InboxItem[]>([]);
   readonly error = signal<ApiError | null>(null);
   readonly loading = signal(false);
 
   private request = 0;
-
-  constructor() {
-    this.router.events
-      .pipe(
-        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-        takeUntilDestroyed(),
-      )
-      .subscribe(() => this.refresh());
-  }
 
   refresh(): void {
     const token = ++this.request;
@@ -62,12 +49,8 @@ export class InboxStore {
 }
 
 function normalizeItem(item: InboxItem): InboxItem {
-  const raw = item as InboxItem & { orderRef?: string };
   return {
     ...item,
-    externalRef: item.externalRef || raw.orderRef || '',
-    comment: item.comment ?? null,
-    requester: item.requester ?? { id: '', name: 'Unknown' },
     current: normalizeSide(item.current),
     proposed: normalizeSide(item.proposed),
   };

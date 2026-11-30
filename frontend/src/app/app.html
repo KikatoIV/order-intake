@@ -19,12 +19,20 @@
       </nav>
       <div class="rep">
         <label for="sales-rep">Sales rep</label>
-        <select id="sales-rep" [value]="staff.staffId() ?? ''" (change)="onStaff($event)">
-          <option value="">Select a sales rep</option>
-          @for (person of staff.staff(); track person.id) {
-            <option [value]="person.id">{{ person.name }}</option>
-          }
-        </select>
+        @if (staff.loaded()) {
+          <select id="sales-rep" [value]="staff.staffId() ?? ''" (change)="onStaff($event)">
+            <option value="" [selected]="!staff.staffId()">Select a sales rep</option>
+            @for (person of staff.staff(); track person.id) {
+              <option [value]="person.id" [selected]="person.id === staff.staffId()">
+                {{ person.name }}
+              </option>
+            }
+          </select>
+        } @else {
+          <select id="sales-rep" disabled>
+            <option value="">Loading sales reps…</option>
+          </select>
+        }
       </div>
     </div>
   </header>

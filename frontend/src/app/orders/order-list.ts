@@ -41,8 +41,11 @@ export class OrderList {
         if (token !== this.request) {
           return;
         }
-        // The API returns this list newest first.
-        this.orders.set(orders);
+        this.orders.set(
+          [...orders].sort(
+            (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
+          ),
+        );
         this.loading.set(false);
       },
       error: (error: ApiError) => {

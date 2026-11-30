@@ -122,7 +122,7 @@
             {{ formatMoney(line.unitPrice, side.currency) }}
           </td>
           <td class="num" data-label="Line total">
-            {{ formatMoney(lineAmount(line), side.currency) }}
+            {{ moneyText(line.lineTotal, side.currency) }}
           </td>
         </tr>
       } @empty {
@@ -135,11 +135,11 @@
   <div class="totals">
     <div>
       <span>Subtotal</span>
-      <span class="num">{{ formatMoney(sideTotals(side).subtotal, side.currency) }}</span>
+      <span class="num">{{ moneyText(side.subtotal, side.currency) }}</span>
     </div>
     <div class="grand">
       <span>Total</span>
-      <span class="num">{{ formatMoney(sideTotals(side).total, side.currency) }}</span>
+      <span class="num">{{ moneyText(side.total, side.currency) }}</span>
     </div>
   </div>
 </ng-template>

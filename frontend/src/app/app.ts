@@ -14,12 +14,8 @@ export class App {
   protected readonly inbox = inject(InboxStore);
 
   constructor() {
-    this.inbox.refresh();
     this.staff.load().subscribe({
-      next: (people) => {
-        this.staff.applyDirectory(people);
-        this.inbox.refresh();
-      },
+      next: (people) => this.staff.applyDirectory(people),
       error: (error: ApiError) => this.staff.fail(errorMessage(error)),
     });
   }

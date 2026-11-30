@@ -13,6 +13,7 @@ export class CurrentStaff {
 
   readonly staff = signal<Staff[]>([]);
   readonly staffId = signal<string | null>(readStoredStaffId());
+  readonly loaded = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly selected = computed(
     () => this.staff().find((person) => person.id === this.staffId()) ?? null,
@@ -31,10 +32,12 @@ export class CurrentStaff {
     if (id && !staff.some((person) => person.id === id)) {
       this.select(null);
     }
+    this.loaded.set(true);
   }
 
   fail(message: string): void {
     this.loadError.set(message);
+    this.loaded.set(true);
   }
 
   select(id: string | null): void {

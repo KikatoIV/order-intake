@@ -56,11 +56,7 @@ export class OrdersApi {
             },
           });
         }
-        return {
-          ...envelope,
-          replayed: isIdempotentReplay(response.headers.get('Idempotent-Replay')),
-          location: response.headers.get('Location'),
-        };
+        return envelope;
       }),
       catchError(asApiError),
     );
@@ -105,10 +101,6 @@ export class OrdersApi {
   private orderUrl(id: string): string {
     return `${this.ordersUrl}/${encodeURIComponent(id)}`;
   }
-}
-
-export function isIdempotentReplay(header: string | null): boolean {
-  return header !== null && header.trim().toLowerCase() === 'true';
 }
 
 export function readCreateEnvelope(
