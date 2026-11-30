@@ -324,7 +324,7 @@ describe('new order form', () => {
     expect(banner?.querySelector('a')?.getAttribute('href')).toBe('/orders/order-9');
   });
 
-  it('duplicate SKUs including different case block submit with a message', () => {
+  it('D9 duplicate SKUs including different case block submit with a message', () => {
     fixture = TestBed.createComponent(OrderForm);
     fixture.detectChanges();
     flushOrderCatalog();
@@ -483,6 +483,122 @@ describe('new order form', () => {
     remove.click();
     fixture.detectChanges();
     expect(asHarness(fixture.componentInstance).lines.length).toBe(1);
+  });
+
+  it('M3 generated customer id stays editable on the add-new path', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const idInput = fixture.nativeElement.querySelector('#customer-id') as HTMLInputElement;
+    expect(idInput.readOnly).toBe(false);
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(false);
+  });
+
+  it('M6 create POST trims customer email whitespace', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    typed.form.controls.customer.setValue({
+      id: 'CUST-TEST01',
+      name: 'Tester',
+      email: '  ada@example.com  ',
+    });
+    typed.form.controls.externalRef.setValue('PO-trim');
+    typed.form.controls.currency.setValue('GBP');
+    const line = typed.form.controls.lines.at(0);
+    line.controls.sku.setValue('SKU-1');
+    line.controls.name.setValue('Widget');
+    line.controls.quantity.setValue(2);
+    line.controls.unitPrice.setValue(10);
+    submit(root);
+    const post = TestBed.inject(HttpTestingController).expectOne('/api/orders');
+    expect(post.request.body.customer.email).toBe('ada@example.com');
+    post.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+  });
+
+  it('M11 picked customer is sent on create POST', () => {
+    const root = createForm();
+    writeOrder(fixture.componentInstance, 'picked');
+    submit(root);
+    const post = TestBed.inject(HttpTestingController).expectOne('/api/orders');
+    expect(post.request.body.customer).toEqual({
+      id: 'c1',
+      email: 'ada@example.com',
+      name: 'Ada',
+    });
+    post.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+  });
+
+  it('M15 remove deletes the targeted line row', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    const addLine = [...root.querySelectorAll('button.btn')].find((b) => b.textContent?.includes('Add line'));
+    (addLine as HTMLButtonElement).click();
+    fixture.detectChanges();
+    typed.form.controls.lines.at(0).controls.sku.setValue('KEEP');
+    typed.form.controls.lines.at(1).controls.sku.setValue('DROP');
+    fixture.detectChanges();
+    const removes = [...root.querySelectorAll('.line-card .btn-icon')] as HTMLButtonElement[];
+    removes[1].click();
+    fixture.detectChanges();
+    expect(typed.form.controls.lines.length).toBe(1);
+    expect(typed.form.controls.lines.at(0).controls.sku.value).toBe('KEEP');
+  });
+
+  it('M19 hovering a suggestion previews without committing values until pick', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const sku = root.querySelector('#line-0-sku') as HTMLInputElement;
+    sku.value = 'sh';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    const option = root.querySelector('.suggest-list li') as HTMLLIElement;
+    option.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    fixture.detectChanges();
+    expect(typed.form.controls.lines.at(0).controls.name.value).toBe('');
+    expect(typed.form.controls.lines.at(0).controls.unitPrice.value).toBeNull();
+    expect(root.textContent).toContain('Preview:');
+    option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    fixture.detectChanges();
+    expect(typed.form.controls.lines.at(0).controls.sku.value).toBe('SH-40-GRN');
+    vi.useRealTimers();
+  });
+
+  it('stale line suggestions do not leak onto a new row after remove and add', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const addLine = [...root.querySelectorAll('button.btn')].find((b) =>
+      b.textContent?.includes('Add line'),
+    ) as HTMLButtonElement;
+    addLine.click();
+    addLine.click();
+    fixture.detectChanges();
+    const sku = root.querySelector('#line-2-sku') as HTMLInputElement;
+    sku.value = 'hat';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('#line-2-sku ~ .suggest-list li, .line-card:nth-child(3) .suggest-list li').length).toBeGreaterThan(0);
+    const removes = [...root.querySelectorAll('.line-card .btn-icon')] as HTMLButtonElement[];
+    removes[2].click();
+    fixture.detectChanges();
+    addLine.click();
+    fixture.detectChanges();
+    const newSku = root.querySelector('#line-2-sku') as HTMLInputElement;
+    expect(newSku.value).toBe('');
+    expect(root.querySelector('.line-card:nth-child(3) .suggest-list')).toBeNull();
+    vi.useRealTimers();
   });
 
   it('with no rep selected, submit is blocked and asks for a sales rep', () => {

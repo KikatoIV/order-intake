@@ -102,7 +102,7 @@ a:hover {
   padding-bottom: 0;
 }
 
-.shell--fab #content {
+.shell--fab #content:not(:has(.orders-route)) {
   padding-bottom: calc(2.5rem + $space-4);
 }
 
@@ -742,11 +742,16 @@ fieldset {
   margin-top: $space-3;
 }
 
-.line-preview-hint {
-  grid-column: 1 / -1;
+.line-preview-slot {
+  min-height: $space-5;
   margin: 0;
+  padding-top: $space-1;
   color: $color-muted;
   font-size: $text-sm;
+}
+
+.line-sku-combobox .suggest-list {
+  margin-bottom: 0;
 }
 
 .line-remove {
@@ -966,12 +971,6 @@ fieldset {
   gap: $space-3;
 }
 
-@media (max-width: 480px) {
-  .line-card {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (max-width: 860px) {
   .topbar {
     grid-template-columns: 1fr auto;
@@ -1056,6 +1055,16 @@ fieldset {
   .preview div,
   .totals div {
     min-width: 0;
+  }
+
+  .shell--fab #content:not(:has(.orders-route)) {
+    padding-bottom: calc(2.5rem + $space-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .line-card {
+    grid-template-columns: 1fr;
   }
 }
 

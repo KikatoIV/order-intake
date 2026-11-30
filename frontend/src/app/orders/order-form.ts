@@ -138,7 +138,7 @@ export class OrderForm implements OnDestroy {
   }, 250);
 
   private readonly debouncedLineSearch = debounceMs(
-    (index: number, query: string, anchor: 'sku' | 'name') => {
+    (rowKey: number, query: string, anchor: 'sku' | 'name') => {
       const items = this.catalogLines();
       const matches = fuzzyTopN(
         query,
@@ -149,11 +149,11 @@ export class OrderForm implements OnDestroy {
       const prev = this.lineSuggest();
       this.lineSuggest.set({
         ...prev,
-        [index]: {
+        [rowKey]: {
           open: query.trim().length > 0 && matches.length > 0,
           items: matches,
           highlight: 0,
-          hoverPreview: prev[index]?.hoverPreview ?? null,
+          hoverPreview: prev[rowKey]?.hoverPreview ?? null,
           anchor,
         },
       });
@@ -215,7 +215,13 @@ export class OrderForm implements OnDestroy {
     } else if (event.key === 'Enter') {
       event.preventDefault();
       this.pickCustomer(items[highlight]);
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      this.customerSuggestOpen.set(false);
+    }
+  }
+
+  protected onCustomerComboboxFocusOut(event: FocusEvent): void {
+    if (!this.comboboxKeepsFocus(event)) {
       this.customerSuggestOpen.set(false);
     }
   }
@@ -261,16 +267,16 @@ export class OrderForm implements OnDestroy {
     this.pickCustomer(reuse);
   }
 
-  protected onLineInput(index: number, anchor: 'sku' | 'name', event: Event): void {
+  protected onLineInput(rowKey: number, anchor: 'sku' | 'name', event: Event): void {
     const input = event.target;
     if (!(input instanceof HTMLInputElement)) {
       return;
     }
-    this.debouncedLineSearch(index, input.value, anchor);
+    this.debouncedLineSearch(rowKey, input.value, anchor);
   }
 
-  protected onLineKeydown(index: number, event: KeyboardEvent): void {
-    const state = this.lineSuggest()[index];
+  protected onLineKeydown(rowKey: number, index: number, event: KeyboardEvent): void {
+    const state = this.lineSuggest()[rowKey];
     if (!state?.open || state.items.length === 0) {
       return;
     }
@@ -278,49 +284,55 @@ export class OrderForm implements OnDestroy {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       highlight = (highlight + 1) % state.items.length;
-      this.patchLineSuggest(index, { highlight });
+      this.patchLineSuggest(rowKey, { highlight });
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       highlight = (highlight - 1 + state.items.length) % state.items.length;
-      this.patchLineSuggest(index, { highlight });
+      this.patchLineSuggest(rowKey, { highlight });
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      this.applyLineCatalog(index, state.items[highlight]);
-    } else if (event.key === 'Escape') {
-      this.closeLineSuggest(index);
+      this.applyLineCatalog(rowKey, index, state.items[highlight]);
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      this.closeLineSuggest(rowKey);
     }
   }
 
-  protected onLineSuggestHover(index: number, line: CatalogLine): void {
-    this.patchLineSuggest(index, { hoverPreview: line });
+  protected onLineComboboxFocusOut(rowKey: number, event: FocusEvent): void {
+    if (!this.comboboxKeepsFocus(event)) {
+      this.closeLineSuggest(rowKey);
+    }
   }
 
-  protected onLineSuggestLeave(index: number): void {
-    this.patchLineSuggest(index, { hoverPreview: null });
+  protected onLineSuggestHover(rowKey: number, line: CatalogLine): void {
+    this.patchLineSuggest(rowKey, { hoverPreview: line });
   }
 
-  protected applyLineCatalog(index: number, line: CatalogLine): void {
+  protected onLineSuggestLeave(rowKey: number): void {
+    this.patchLineSuggest(rowKey, { hoverPreview: null });
+  }
+
+  protected applyLineCatalog(rowKey: number, index: number, line: CatalogLine): void {
     const group = this.lines.at(index);
     group.controls.sku.setValue(line.sku);
     group.controls.name.setValue(line.name);
     group.controls.unitPrice.setValue(line.unitPrice);
-    this.closeLineSuggest(index);
+    this.closeLineSuggest(rowKey);
   }
 
-  protected lineHoverPreview(index: number): CatalogLine | null {
-    return this.lineSuggest()[index]?.hoverPreview ?? null;
+  protected lineHoverPreview(rowKey: number): CatalogLine | null {
+    return this.lineSuggest()[rowKey]?.hoverPreview ?? null;
   }
 
-  protected lineSuggestions(index: number): CatalogLine[] {
-    return this.lineSuggest()[index]?.items ?? [];
+  protected lineSuggestions(rowKey: number): CatalogLine[] {
+    return this.lineSuggest()[rowKey]?.items ?? [];
   }
 
-  protected lineSuggestOpen(index: number): boolean {
-    return this.lineSuggest()[index]?.open ?? false;
+  protected lineSuggestOpen(rowKey: number): boolean {
+    return this.lineSuggest()[rowKey]?.open ?? false;
   }
 
-  protected lineSuggestHighlight(index: number): number {
-    return this.lineSuggest()[index]?.highlight ?? 0;
+  protected lineSuggestHighlight(rowKey: number): number {
+    return this.lineSuggest()[rowKey]?.highlight ?? 0;
   }
 
   protected addLine(): void {
@@ -330,10 +342,12 @@ export class OrderForm implements OnDestroy {
   }
 
   protected removeLine(index: number): void {
+    const control = this.lines.at(index);
+    const rowKey = this.lineKey(control);
     this.lines.removeAt(index);
     this.lines.markAsTouched();
     const prev = { ...this.lineSuggest() };
-    delete prev[index];
+    delete prev[rowKey];
     this.lineSuggest.set(prev);
   }
 
@@ -518,20 +532,29 @@ export class OrderForm implements OnDestroy {
     this.form.controls.customer.controls.email[action]({ emitEvent: false });
   }
 
-  private patchLineSuggest(index: number, patch: Partial<LineSuggestState>): void {
+  private comboboxKeepsFocus(event: FocusEvent): boolean {
+    const root = event.currentTarget;
+    if (!(root instanceof HTMLElement)) {
+      return false;
+    }
+    const next = event.relatedTarget;
+    return next instanceof Node && root.contains(next);
+  }
+
+  private patchLineSuggest(rowKey: number, patch: Partial<LineSuggestState>): void {
     const prev = this.lineSuggest();
-    const current = prev[index] ?? {
+    const current = prev[rowKey] ?? {
       open: false,
       items: [],
       highlight: 0,
       hoverPreview: null,
       anchor: 'sku' as const,
     };
-    this.lineSuggest.set({ ...prev, [index]: { ...current, ...patch } });
+    this.lineSuggest.set({ ...prev, [rowKey]: { ...current, ...patch } });
   }
 
-  private closeLineSuggest(index: number): void {
-    this.patchLineSuggest(index, { open: false, hoverPreview: null, items: [] });
+  private closeLineSuggest(rowKey: number): void {
+    this.patchLineSuggest(rowKey, { open: false, hoverPreview: null, items: [] });
   }
 
   private showServerError(error: ApiError): void {

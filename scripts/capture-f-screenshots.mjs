@@ -193,6 +193,28 @@ async function main() {
       await p.waitForSelector('#changeComment-exists-hint');
     });
 
+    if (width === 375) {
+      const orders = await fetch(`${API}/api/orders`, {
+        headers: { 'X-Staff-Id': STAFF_ID },
+      }).then((res) => res.json());
+      const orderId = orders[0]?.id;
+      if (orderId) {
+        const file = path.join(ARTIFACTS, 'detail-375-bottom.png');
+        await ensureAppReady(page);
+        await page.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'networkidle' });
+        await page.evaluate(() => {
+          const shell = document.querySelector('.shell');
+          if (shell instanceof HTMLElement) {
+            shell.scrollTop = shell.scrollHeight;
+          }
+          window.scrollTo(0, document.body.scrollHeight);
+        });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: file, fullPage: false });
+        console.log('wrote', file);
+      }
+    }
+
     await context.close();
   }
 

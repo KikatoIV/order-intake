@@ -102,6 +102,17 @@ public class SubmitOutcomeHttpTests : IClassFixture<OrderApiFactory>
                     Assert.Equal(orderId, problem.RootElement.GetProperty("existingOrderId").GetGuid());
                 }
 
+                var ownerConflict = await owner.PostAsJsonAsync("/api/orders", Payload(externalRef, 3), Json);
+                Assert.Equal(HttpStatusCode.Conflict, ownerConflict.StatusCode);
+                using (var ownerProblem = await JsonDocument.ParseAsync(await ownerConflict.Content.ReadAsStreamAsync()))
+                {
+                    Assert.Equal(409, ownerProblem.RootElement.GetProperty("status").GetInt32());
+                    var ownerDetail = ownerProblem.RootElement.GetProperty("detail").GetString();
+                    Assert.Contains("Confirmed", ownerDetail);
+                    Assert.Contains("can't be requested", ownerDetail);
+                    Assert.Equal(orderId, ownerProblem.RootElement.GetProperty("existingOrderId").GetGuid());
+                }
+
                 var order = await _factory.CreateClient().GetFromJsonAsync<OrderBody>($"/api/orders/{orderId}", Json);
                 Assert.Equal(10m, order!.Total);
                 break;

@@ -33,12 +33,17 @@
   <fieldset class="customer-section">
     <legend>Customer</legend>
     @if (customerMode() === 'search') {
-      <div class="field combobox" [class.field-invalid]="attempted() && customerMode() === 'search'">
+      <div
+        class="field combobox"
+        [class.field-invalid]="attempted() && customerMode() === 'search'"
+        (focusout)="onCustomerComboboxFocusOut($event)"
+      >
         <label for="customer-search">Search customer</label>
         <input
           id="customer-search"
-          type="search"
+          type="text"
           name="customerSearch"
+          role="combobox"
           autocomplete="off"
           [value]="customerSearch()"
           (input)="onCustomerSearchInput($event)"
@@ -168,43 +173,50 @@
     }
     <div formArrayName="lines">
       @for (line of lines.controls; track lineKey(line); let i = $index) {
+        @let rowKey = lineKey(line);
         <div class="line-card" [formGroupName]="i">
-          @if (lineHoverPreview(i); as hover) {
-            <p class="line-preview-hint" aria-live="polite">
-              Preview: {{ hover.sku }} · {{ hover.name }} · {{ formatMoney(hover.unitPrice, form.controls.currency.value || '—') }}
-            </p>
-          }
-          <div class="field combobox" [class.field-invalid]="lineError(i, 'sku')">
+          <div
+            class="field combobox line-sku-combobox"
+            [class.field-invalid]="lineError(i, 'sku')"
+            (focusout)="onLineComboboxFocusOut(rowKey, $event)"
+          >
             <label [attr.for]="'line-' + i + '-sku'">SKU</label>
             <input
               [id]="'line-' + i + '-sku'"
               type="text"
               formControlName="sku"
+              role="combobox"
               required
               autocomplete="off"
               spellcheck="false"
-              (input)="onLineInput(i, 'sku', $event)"
-              (keydown)="onLineKeydown(i, $event)"
+              (input)="onLineInput(rowKey, 'sku', $event)"
+              (keydown)="onLineKeydown(rowKey, i, $event)"
               aria-autocomplete="list"
-              [attr.aria-expanded]="lineSuggestOpen(i)"
-              [attr.aria-controls]="'line-' + i + '-suggest'"
+              [attr.aria-expanded]="lineSuggestOpen(rowKey)"
+              [attr.aria-controls]="'line-' + rowKey + '-suggest'"
+              [attr.aria-activedescendant]="
+                lineSuggestOpen(rowKey)
+                  ? 'line-suggest-' + rowKey + '-' + lineSuggestHighlight(rowKey)
+                  : null
+              "
               [attr.aria-invalid]="lineError(i, 'sku') ? true : null"
               [attr.aria-describedby]="lineError(i, 'sku') ? 'line-' + i + '-sku-error' : null"
             />
-            @if (lineSuggestOpen(i)) {
+            @if (lineSuggestOpen(rowKey)) {
               <ul
-                [id]="'line-' + i + '-suggest'"
+                [id]="'line-' + rowKey + '-suggest'"
                 class="suggest-list"
                 role="listbox"
                 [attr.aria-label]="'SKU suggestions for line ' + (i + 1)"
               >
-                @for (item of lineSuggestions(i); track item.sku; let si = $index) {
+                @for (item of lineSuggestions(rowKey); track item.sku; let si = $index) {
                   <li
                     role="option"
-                    [class.suggest-active]="lineSuggestHighlight(i) === si"
-                    (mouseenter)="onLineSuggestHover(i, item)"
-                    (mouseleave)="onLineSuggestLeave(i)"
-                    (mousedown)="$event.preventDefault(); applyLineCatalog(i, item)"
+                    [id]="'line-suggest-' + rowKey + '-' + si"
+                    [class.suggest-active]="lineSuggestHighlight(rowKey) === si"
+                    (mouseenter)="onLineSuggestHover(rowKey, item)"
+                    (mouseleave)="onLineSuggestLeave(rowKey)"
+                    (mousedown)="$event.preventDefault(); applyLineCatalog(rowKey, i, item)"
                   >
                     <span class="suggest-primary mono">{{ item.sku }}</span>
                     <span class="suggest-secondary">{{ item.name }} · {{ item.unitPrice }}</span>
@@ -212,23 +224,35 @@
                 }
               </ul>
             }
+            <p class="line-preview-slot" aria-live="polite">
+              @if (lineHoverPreview(rowKey); as hover) {
+                Preview: {{ hover.sku }} · {{ hover.name }} ·
+                {{ formatMoney(hover.unitPrice, form.controls.currency.value || '—') }}
+              }
+            </p>
             @if (lineError(i, 'sku'); as skuError) {
               <p class="field-error" [id]="'line-' + i + '-sku-error'">{{ skuError }}</p>
             }
           </div>
 
-          <div class="field combobox" [class.field-invalid]="lineError(i, 'name')">
+          <div
+            class="field combobox"
+            [class.field-invalid]="lineError(i, 'name')"
+            (focusout)="onLineComboboxFocusOut(rowKey, $event)"
+          >
             <label [attr.for]="'line-' + i + '-name'">Name</label>
             <input
               [id]="'line-' + i + '-name'"
               type="text"
               formControlName="name"
+              role="combobox"
               required
               autocomplete="off"
-              (input)="onLineInput(i, 'name', $event)"
-              (keydown)="onLineKeydown(i, $event)"
+              (input)="onLineInput(rowKey, 'name', $event)"
+              (keydown)="onLineKeydown(rowKey, i, $event)"
               aria-autocomplete="list"
-              [attr.aria-expanded]="lineSuggestOpen(i)"
+              [attr.aria-expanded]="lineSuggestOpen(rowKey)"
+              [attr.aria-controls]="'line-' + rowKey + '-suggest'"
               [attr.aria-invalid]="lineError(i, 'name') ? true : null"
               [attr.aria-describedby]="lineError(i, 'name') ? 'line-' + i + '-name-error' : null"
             />
