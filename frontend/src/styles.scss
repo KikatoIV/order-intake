@@ -453,21 +453,14 @@ fieldset > .btn {
   overflow-wrap: normal;
 }
 
-.compare .data-table th:nth-child(1),
-.compare .data-table td:nth-child(1) {
-  min-width: 6rem;
-}
-
-.compare .data-table th:nth-child(2),
-.compare .data-table td:nth-child(2) {
-  min-width: 8rem;
+.compare .data-table th,
+.compare .data-table td {
+  padding-left: $space-3;
+  padding-right: $space-3;
 }
 
 .compare .data-table td.mono {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  hyphens: none;
-  word-break: keep-all;
+  white-space: nowrap;
 }
 
 .click-row {
@@ -639,13 +632,9 @@ fieldset {
 
 .compare {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: $space-4;
   margin-top: $space-4;
-}
-
-.compare > section {
-  overflow-x: auto;
 }
 
 .compare h3 {
@@ -722,10 +711,6 @@ fieldset {
   .form-footer {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .compare {
-    grid-template-columns: 1fr;
   }
 
   .line {
