@@ -323,6 +323,15 @@ export class OrderForm implements OnDestroy {
     return this.lineSuggest()[rowKey]?.hoverPreview ?? null;
   }
 
+  protected lineHoverPreviewTitle(rowKey: number): string | null {
+    const hover = this.lineHoverPreview(rowKey);
+    if (!hover) {
+      return null;
+    }
+    const currency = this.form.controls.currency.value || '—';
+    return `Preview: ${hover.sku} · ${hover.name} · ${this.formatMoney(hover.unitPrice, currency)}`;
+  }
+
   protected lineSuggestions(rowKey: number): CatalogLine[] {
     return this.lineSuggest()[rowKey]?.items ?? [];
   }

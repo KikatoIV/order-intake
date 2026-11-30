@@ -749,6 +749,9 @@ fieldset {
   padding-top: $space-1;
   color: $color-muted;
   font-size: $text-sm;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .line-sku-combobox .suggest-list {
@@ -825,6 +828,7 @@ fieldset {
 .suggest-secondary {
   color: $color-muted;
   font-size: $text-sm;
+  overflow-wrap: anywhere;
 }
 
 .picked-customer {
@@ -843,6 +847,11 @@ fieldset {
   display: flex;
   flex-direction: column;
   gap: $space-1;
+  min-width: 0;
+
+  span {
+    overflow-wrap: anywhere;
+  }
 }
 
 .email-reuse {
@@ -1056,10 +1065,6 @@ fieldset {
   .preview div,
   .totals div {
     min-width: 0;
-  }
-
-  .shell--fab #content:not(:has(.orders-route)) {
-    padding-bottom: calc(2.5rem + $space-4);
   }
 }
 

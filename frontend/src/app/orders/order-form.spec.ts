@@ -497,10 +497,21 @@ describe('new order form', () => {
     expect(typed.form.controls.customer.controls.id.disabled).toBe(false);
   });
 
-  it('M6 create POST trims customer email whitespace', () => {
+  it('M6 trimmed email with surrounding spaces still shows reuse warning and POST trims email', () => {
     const root = createForm();
     const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([
+      {
+        ...sampleOrder(),
+        customer: { id: 'seen-cust', name: 'Seen Customer', email: 'SEEN@example.com' },
+      },
+    ]);
+    fixture.detectChanges();
     typed.startNewCustomer();
+    typed.form.controls.customer.controls.email.setValue('  SEEN@example.com  ');
+    fixture.detectChanges();
+    expect(root.querySelector('#customer-email-reuse')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('This email belongs to');
     typed.form.controls.customer.setValue({
       id: 'CUST-TEST01',
       name: 'Tester',
@@ -539,14 +550,42 @@ describe('new order form', () => {
     const addLine = [...root.querySelectorAll('button.btn')].find((b) => b.textContent?.includes('Add line'));
     (addLine as HTMLButtonElement).click();
     fixture.detectChanges();
-    typed.form.controls.lines.at(0).controls.sku.setValue('KEEP');
-    typed.form.controls.lines.at(1).controls.sku.setValue('DROP');
+    typed.form.controls.lines.at(0).controls.sku.setValue('DROP');
+    typed.form.controls.lines.at(1).controls.sku.setValue('KEEP');
     fixture.detectChanges();
-    const removes = [...root.querySelectorAll('.line-card .btn-icon')] as HTMLButtonElement[];
-    removes[1].click();
+    const firstCard = root.querySelector('.line-card');
+    const remove = firstCard?.querySelector('.btn-icon');
+    if (!(remove instanceof HTMLButtonElement)) {
+      throw new Error('missing remove on first line card');
+    }
+    remove.click();
     fixture.detectChanges();
     expect(typed.form.controls.lines.length).toBe(1);
     expect(typed.form.controls.lines.at(0).controls.sku.value).toBe('KEEP');
+  });
+
+  it('B1 line card height stays stable when hovering a SKU suggestion', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const card = root.querySelector('.line-card') as HTMLElement;
+    const heightBefore = Math.round(card.getBoundingClientRect().height);
+    const sku = root.querySelector('#line-0-sku') as HTMLInputElement;
+    sku.value = 'sh';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    const option = root.querySelector('.suggest-list li') as HTMLLIElement;
+    option.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    fixture.detectChanges();
+    const heightAfter = Math.round(card.getBoundingClientRect().height);
+    expect(heightAfter).toBe(heightBefore);
+    const preview = root.querySelector('.line-preview-slot') as HTMLElement;
+    expect(preview.getAttribute('title')).toContain('Preview:');
+    expect(preview.textContent).toContain('Preview:');
+    vi.useRealTimers();
   });
 
   it('M19 hovering a suggestion previews without committing values until pick', async () => {

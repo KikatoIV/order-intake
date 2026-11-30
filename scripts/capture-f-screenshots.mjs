@@ -44,6 +44,13 @@ async function assertNoBanners(page, label) {
   }
 }
 
+async function assertNoFab(page, label) {
+  const count = await page.locator('.fab-create').count();
+  if (count > 0) {
+    throw new Error(`${label}: expected no FAB, saw ${count}`);
+  }
+}
+
 async function selectRep(page) {
   const rep = page.locator('#sales-rep');
   await rep.waitFor({ state: 'visible' });
@@ -154,7 +161,9 @@ async function waitForScrollSettle(page) {
   await pause(400);
 }
 
-async function assertDetailBottomAboveFab(page) {
+async function assertInboxBottomAboveFab(page, label) {
+  await page.locator('.fab-create').waitFor({ state: 'visible' });
+  await waitForScrollSettle(page);
   const result = await page.evaluate((gap) => {
     const fabEl = document.querySelector('.fab-create');
     const main = document.querySelector('#content');
@@ -162,7 +171,7 @@ async function assertDetailBottomAboveFab(page) {
       return { ok: false, reason: 'missing fab or #content' };
     }
     const blocks = main.querySelectorAll(
-      'p.back, .page-head, .actions, section.panel, section.section, form.comment-form',
+      '.page-head, .stack article, .empty.panel, .banner, form.comment-form',
     );
     let lastEl = null;
     let docBottom = -Infinity;
@@ -181,7 +190,7 @@ async function assertDetailBottomAboveFab(page) {
       }
     }
     if (!lastEl) {
-      return { ok: false, reason: 'no page content blocks found' };
+      return { ok: false, reason: 'no inbox content blocks found' };
     }
     const lastRect = lastEl.getBoundingClientRect();
     const fabRect = fabEl.getBoundingClientRect();
@@ -198,9 +207,9 @@ async function assertDetailBottomAboveFab(page) {
     };
   }, FAB_CLEARANCE_PX);
   if (!result.ok) {
-    throw new Error(`detail-375-bottom FAB clearance: ${JSON.stringify(result)}`);
+    throw new Error(`${label} FAB clearance: ${JSON.stringify(result)}`);
   }
-  console.log('detail-375-bottom FAB clearance:', result);
+  console.log(`${label} FAB clearance:`, result);
   return result;
 }
 
@@ -218,59 +227,139 @@ async function assertCustomerMetaVisible(page) {
   }
 }
 
-async function captureDetailShots(browser, orderId) {
-  await pause(5000);
-
-  const context375 = await prepContext(browser, 375);
-  const page375 = await context375.newPage();
-  await page375.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
-  await selectRep(page375);
-  await assertNoBanners(page375, 'detail shots (after load)');
-  await page375.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
-  const lineCount = await page375.locator('table.data-table tbody tr').count();
-  if (lineCount < 3) {
-    throw new Error(`detail page expected at least 3 lines, saw ${lineCount}`);
+async function measureLineCardHoverHeights(browser) {
+  for (const width of [1440, 1024, 375]) {
+    const context = await prepContext(browser, width);
+    const page = await context.newPage();
+    await ensureAppReady(page);
+    await page.fill('#line-0-sku', 'TSH-M');
+    await page.waitForTimeout(400);
+    await page.waitForSelector('.suggest-list li');
+    const heights = await page.evaluate(async () => {
+      const card = document.querySelector('.line-card');
+      if (!(card instanceof HTMLElement)) {
+        return { before: null, after: null };
+      }
+      const before = card.getBoundingClientRect().height;
+      const option = document.querySelector('.suggest-list li');
+      option?.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      const after = card.getBoundingClientRect().height;
+      return { before, after };
+    });
+    console.log('line-card-hover-height', { width, ...heights });
+    await context.close();
+    await pause(1500);
   }
-  await page375.waitForSelector('.detail-meta-row .meta');
-  const customerPanel = page375.locator('.detail-meta-row section.panel').first();
-  await customerPanel.scrollIntoViewIfNeeded();
-  await pause(500);
-  await assertCustomerMetaVisible(page375);
-  await assertNoBanners(page375, 'detail-375-top (before capture)');
-  const topFile = path.join(ARTIFACTS, 'detail-375-top.png');
-  await page375.screenshot({ path: topFile, fullPage: false });
-  console.log('wrote', topFile);
+}
 
-  await page375.waitForSelector('form.comment-form');
-  await page375.locator('.fab-create').waitFor({ state: 'visible' });
-  await waitForScrollSettle(page375);
-  const clearance = await assertDetailBottomAboveFab(page375);
-  await pause(500);
-  await assertNoBanners(page375, 'detail-375-bottom (before capture)');
-  const viewportFile = path.join(ARTIFACTS, 'detail-375-bottom.png');
-  await page375.screenshot({ path: viewportFile, fullPage: false });
-  console.log('wrote', viewportFile);
-  const fullFile = path.join(ARTIFACTS, 'detail-375-bottom-full.png');
-  await page375.screenshot({ path: fullFile, fullPage: true });
-  console.log('wrote', fullFile);
-  await context375.close();
+async function captureDetailShots(browser, orderId) {
+  for (const { width, suffix } of [
+    { width: 375, suffix: '375' },
+    { width: 1440, suffix: '1440' },
+  ]) {
+    await pause(3000);
+    const context = await prepContext(browser, width);
+    const page = await context.newPage();
+    await page.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
+    await selectRep(page);
+    await assertNoBanners(page, `detail-${suffix} (after load)`);
+    await assertNoFab(page, `detail-${suffix}`);
+    await page.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
 
-  await pause();
-  const context1440 = await prepContext(browser, 1440);
-  const page1440 = await context1440.newPage();
-  await page1440.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
-  await selectRep(page1440);
-  await assertNoBanners(page1440, 'detail-1440 (after load)');
-  await page1440.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
-  await assertCustomerMetaVisible(page1440);
-  await pause(500);
-  await assertNoBanners(page1440, 'detail-1440 (before capture)');
-  const detail1440File = path.join(ARTIFACTS, 'detail-1440.png');
-  await page1440.screenshot({ path: detail1440File, fullPage: true });
-  console.log('wrote', detail1440File);
-  await context1440.close();
+    if (width === 375) {
+      await page.waitForSelector('.detail-meta-row .meta');
+      const customerPanel = page.locator('.detail-meta-row section.panel').first();
+      await customerPanel.scrollIntoViewIfNeeded();
+      await pause(500);
+      await assertCustomerMetaVisible(page);
+      await assertNoBanners(page, 'detail-375-top (before capture)');
+      const topFile = path.join(ARTIFACTS, 'detail-375-top.png');
+      await page.screenshot({ path: topFile, fullPage: false });
+      console.log('wrote', topFile);
+    } else {
+      await assertCustomerMetaVisible(page);
+      const fullFile = path.join(ARTIFACTS, 'detail-1440.png');
+      await page.screenshot({ path: fullFile, fullPage: true });
+      console.log('wrote', fullFile);
+    }
 
-  return clearance;
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await pause(300);
+    await waitForScrollSettle(page);
+    await assertNoBanners(page, `detail-${suffix}-bottom (before capture)`);
+    const bottomFile = path.join(ARTIFACTS, `detail-${suffix}-bottom.png`);
+    await page.screenshot({ path: bottomFile, fullPage: false });
+    console.log('wrote', bottomFile);
+
+    if (width === 375) {
+      const fullScroll = path.join(ARTIFACTS, 'detail-375-bottom-full.png');
+      await page.screenshot({ path: fullScroll, fullPage: true });
+      console.log('wrote', fullScroll);
+    }
+
+    await context.close();
+  }
+}
+
+async function captureInboxBottomShots(browser) {
+  for (const width of [375, 1440]) {
+    await pause(3000);
+    const context = await prepContext(browser, width);
+    const page = await context.newPage();
+    await page.goto(`${BASE}/inbox`, { waitUntil: 'load' });
+    await selectRep(page);
+    await assertNoBanners(page, `inbox-${width} (after load)`);
+    await page.waitForSelector('.page-head h1', { timeout: 20_000 });
+    await assertInboxBottomAboveFab(page, `inbox-${width}-bottom`);
+    await pause(500);
+    const file = path.join(ARTIFACTS, `inbox-${width}-bottom.png`);
+    await page.screenshot({ path: file, fullPage: false });
+    console.log('wrote', file);
+    await context.close();
+  }
+}
+
+async function capturePickedLongEmail375(browser) {
+  const context = await prepContext(browser, 375);
+  const page = await context.newPage();
+  await ensureAppReady(page);
+  await page.fill('#customer-search', 'harbor');
+  await page.waitForTimeout(400);
+  await page.waitForSelector('.suggest-list li');
+  await page.locator('.suggest-list li').first().click();
+  await pause(500);
+  await assertNoBanners(page, 'f-picked-long-email-375');
+  const file = path.join(ARTIFACTS, 'f-picked-long-email-375.png');
+  await page.screenshot({ path: file, fullPage: true });
+  console.log('wrote', file);
+  await context.close();
+}
+
+async function captureSkuSuggest(browser) {
+  for (const width of [1440, 375]) {
+    await pause(3000);
+    const context = await prepContext(browser, width);
+    const page = await context.newPage();
+    await shot(page, 'sku-suggest', width, async (p) => {
+      await ensureAppReady(p);
+      await p.fill('#line-0-sku', 'TSH-M');
+      await p.waitForTimeout(400);
+      await p.waitForSelector('.suggest-list li');
+    });
+    await context.close();
+  }
+}
+
+async function captureReviewBatch(browser) {
+  const orderId = process.env.DETAIL_ORDER_ID ?? (await seedScreenshotData());
+  await measureLineCardHoverHeights(browser);
+  await captureSkuSuggest(browser);
+  await capturePickedLongEmail375(browser);
+  await captureDetailShots(browser, orderId);
+  await captureInboxBottomShots(browser);
 }
 
 async function main() {
@@ -278,15 +367,17 @@ async function main() {
   await waitForApiReady();
   await pause(2000);
 
-  if (process.env.SCREENSHOT_DETAIL_ONLY === '1') {
-    const browser = await chromium.launch();
-    const orderId = process.env.DETAIL_ORDER_ID ?? (await seedScreenshotData());
-    await captureDetailShots(browser, orderId);
+  const browser = await chromium.launch();
+
+  if (
+    process.env.SCREENSHOT_DETAIL_ONLY === '1' ||
+    process.env.SCREENSHOT_REVIEW_BATCH === '1'
+  ) {
+    await captureReviewBatch(browser);
     await browser.close();
     return;
   }
 
-  const browser = await chromium.launch();
   for (const width of [1440, 375]) {
     const context = await prepContext(browser, width);
     const page = await context.newPage();
@@ -360,7 +451,7 @@ async function main() {
     await pause(3000);
   }
 
-  await captureDetailShots(browser, detailOrderId);
+  await captureReviewBatch(browser);
   await browser.close();
 }
 

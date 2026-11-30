@@ -224,7 +224,11 @@
                 }
               </ul>
             }
-            <p class="line-preview-slot" aria-live="polite">
+            <p
+              class="line-preview-slot"
+              aria-live="polite"
+              [attr.title]="lineHoverPreviewTitle(rowKey)"
+            >
               @if (lineHoverPreview(rowKey); as hover) {
                 Preview: {{ hover.sku }} · {{ hover.name }} ·
                 {{ formatMoney(hover.unitPrice, form.controls.currency.value || '—') }}
