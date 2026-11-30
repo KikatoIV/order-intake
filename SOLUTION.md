@@ -49,7 +49,7 @@ When the owner resubmits while still Pending, the code resolves before matching 
 
 An accepted or auto-applied version counts as a replay so that a slow network retry of the original request can never undo a change that has already been approved.
 
-**How it is enforced.** A unique index on (customer id, external reference) is the source of truth. The application looks the order up first, but that lookup is only an optimisation. If two identical requests race, both pass the lookup and both try to insert. The database rejects the second; the losing request clears its change tracker, reloads the winning order, and runs the same decision. The caller sees `200 existing`, or `202`/`409` if the content differed, never a `500` and never a duplicate. Parallel owner updates with different payloads apply the first `updated` and return `existing` for the duplicate fingerprint. Tests cover these races with separate database contexts.
+**How it is enforced.** A unique index on (customer id, external reference) is the source of truth. The application looks the order up first, but that lookup is only an optimisation. If two identical requests race, both pass the lookup and both try to insert. The database rejects the second; the losing request clears its change tracker, reloads the winning order, and runs the same decision. The caller sees `200 existing`, or `202`/`409` if the content differed, never a `500` and never a duplicate. Parallel owner updates with **identical** payloads race on the unique index: one wins with `created`/`updated`, the loser reloads and returns `existing`. Parallel owner updates with **different** payloads each return `updated` and the last write wins. Tests cover these races with separate database contexts.
 
 ## Update requests and the current rep
 
@@ -88,14 +88,14 @@ Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (wi
 
 ## Rate limiting
 
-The brief has no authentication, so the only protection is ASP.NET Core's built-in rate limiter: a fixed window per client IP. Defaults are **20** writes and **60** reads per minute (`RateLimiting:WritesPerMinute` and `RateLimiting:ReadsPerMinute` in configuration). Rejections are `429` ProblemDetails with `Retry-After: 60`. I don't trust `X-Forwarded-For`, because without a known proxy anyone could spoof it to dodge the limit; behind a real load balancer I'd configure forwarded headers for that proxy only. In Docker, nginx proxies every UI call to the API, so the browser and nginx share one rate-limit bucket per client IP as seen by the API.
+The brief has no authentication, so the only protection is ASP.NET Core's built-in rate limiter: a fixed window per client IP. Defaults are **20** writes and **60** reads per minute (`RateLimiting:WritesPerMinute` and `RateLimiting:ReadsPerMinute` in configuration). Rejections are `429` ProblemDetails with `Retry-After: 60`. I don't trust `X-Forwarded-For`, because without a known proxy anyone could spoof it to dodge the limit; behind a real load balancer I'd configure forwarded headers for that proxy only. In Docker, all UI traffic is proxied by nginx, so those requests share the **nginx container IP's** rate-limit bucket at the API. Calls made directly to port 5000 use the caller's own bucket.
 
 ## Testing
 
 Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **63 tests total:** 31 Domain, 8 Application, 24 API.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
-- **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
+- **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
 - **HTTP:** response envelope, replay header, `existingOrderId` on non-pending resubmit, UTC `Z` timestamps, status rules and validation shapes, comments, inbox currency snapshots, and rate limits.
 - **Front end:** a few tests where logic lives: the totals preview, outcome banners and error mapping. No snapshot tests.
 
