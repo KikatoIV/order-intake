@@ -161,9 +161,13 @@ public sealed class Order
 
                 if (line.Quantity is not > 0)
                     Add($"lines[{i}].quantity", "Quantity must be a positive integer.");
+                else if (line.Quantity is > 1_000_000)
+                    Add($"lines[{i}].quantity", "Quantity must be 1,000,000 or fewer.");
 
                 if (line.UnitPrice is not decimal price || price < 0)
                     Add($"lines[{i}].unitPrice", "Unit price must be zero or greater.");
+                else if (price > 1_000_000_000m)
+                    Add($"lines[{i}].unitPrice", "Unit price must be 1,000,000,000 or fewer.");
                 else if (Math.Round(price, 2, MidpointRounding.AwayFromZero) != price)
                     Add($"lines[{i}].unitPrice", "Unit price must have at most 2 decimal places.");
                 else if (sku.Length > 0 && lineName.Length > 0 && line.Quantity is > 0)
@@ -215,18 +219,6 @@ public sealed class Order
 
         foreach (var request in _updateRequests.Where(item => item.Status == UpdateRequestStatus.Pending).ToList())
             request.Supersede(staffId, UpdatedAt);
-    }
-
-    public void ApplyUpdate(
-        string? customerId,
-        string? customerEmail,
-        string? customerName,
-        string? currency,
-        string? notes,
-        IReadOnlyList<LineInput>? lines,
-        DateTime now)
-    {
-        ApplyCore(Prepare(ExternalRef, customerId, customerEmail, customerName, currency, notes, lines), now);
     }
 
     public UpdateRequest AddPendingRequest(PreparedOrder prepared, Guid requestedByStaffId, string? comment, DateTime now)

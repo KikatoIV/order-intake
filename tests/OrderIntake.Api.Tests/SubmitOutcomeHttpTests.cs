@@ -99,6 +99,7 @@ public class SubmitOutcomeHttpTests : IClassFixture<OrderApiFactory>
                     var detail = problem.RootElement.GetProperty("detail").GetString();
                     Assert.Contains("Confirmed", detail);
                     Assert.Contains("can't be requested", detail);
+                    Assert.Equal(orderId, problem.RootElement.GetProperty("existingOrderId").GetGuid());
                 }
 
                 var order = await _factory.CreateClient().GetFromJsonAsync<OrderBody>($"/api/orders/{orderId}", Json);

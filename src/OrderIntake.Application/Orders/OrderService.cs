@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using OrderIntake.Application.Staffing;
 using OrderIntake.Domain;
 using OrderIntake.Domain.Orders;
@@ -47,7 +48,7 @@ public sealed class OrderService
                 ?? throw new InvalidOperationException("The order reference was taken but the existing order could not be reloaded.");
         }
 
-        return await ResolveExistingAsync(existing, prepared, staff, comment, now, cancellationToken);
+        return await ResolveExistingWithRetryAsync(existing, prepared, staff, comment, now, cancellationToken);
     }
 
     public async Task<Order> GetAsync(Guid id, CancellationToken cancellationToken) =>
@@ -114,6 +115,35 @@ public sealed class OrderService
     public Task<IReadOnlyDictionary<Guid, Staff>> StaffByIdAsync(CancellationToken cancellationToken) =>
         LoadStaffAsync(cancellationToken);
 
+    private async Task<SubmitOrderResult> ResolveExistingWithRetryAsync(
+        Order existing,
+        PreparedOrder prepared,
+        Staff staff,
+        string? comment,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            try
+            {
+                return await ResolveExistingAsync(existing, prepared, staff, comment, now, cancellationToken);
+            }
+            catch (DbUpdateException exception) when (_orders.IsUniqueConstraintViolation(exception))
+            {
+                _orders.ClearChangeTracker();
+                existing = await _orders.FindTrackedByCustomerAndRefAsync(prepared.CustomerId, prepared.ExternalRef, cancellationToken)
+                    ?? throw new InvalidOperationException("The order could not be reloaded after a concurrent update.");
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _orders.ClearChangeTracker();
+                existing = await _orders.FindTrackedByCustomerAndRefAsync(prepared.CustomerId, prepared.ExternalRef, cancellationToken)
+                    ?? throw new InvalidOperationException("The order could not be reloaded after a concurrent update.");
+            }
+        }
+    }
+
     private async Task<SubmitOrderResult> ResolveExistingAsync(
         Order existing,
         PreparedOrder prepared,
@@ -126,11 +156,9 @@ public sealed class OrderService
             return new SubmitOrderResult.Existing(existing, $"Order {existing.ExternalRef} already exists – no changes.");
 
         if (existing.Status != OrderStatus.Pending)
-            throw new UpdateConflictException($"order is {existing.Status}; changes can't be requested.");
-
-        var pending = existing.FindPendingByFingerprint(prepared.Fingerprint);
-        if (pending is not null)
-            return new SubmitOrderResult.UpdateRequested(existing, pending, await ReviewMessageAsync(existing, cancellationToken));
+            throw new UpdateConflictException(
+                $"order is {existing.Status}; changes can't be requested.",
+                existing.Id);
 
         if (staff.Id == existing.CreatedByStaffId)
         {
@@ -138,6 +166,10 @@ public sealed class OrderService
             await _orders.SaveChangesAsync(cancellationToken);
             return new SubmitOrderResult.Updated(existing, applied, "Your changes were applied.");
         }
+
+        var pending = existing.FindPendingByFingerprint(prepared.Fingerprint);
+        if (pending is not null)
+            return new SubmitOrderResult.UpdateRequested(existing, pending, await ReviewMessageAsync(existing, cancellationToken));
 
         var request = existing.AddPendingRequest(prepared, staff.Id, comment, now);
         await _orders.SaveChangesAsync(cancellationToken);
