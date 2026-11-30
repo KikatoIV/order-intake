@@ -59,6 +59,8 @@ Requires `frontend/` in the repo (the web image runs `npm ci` and `npm run build
 docker compose up --build
 ```
 
+On Linux, run with `sudo` if your user is not in the `docker` group.
+
 The UI is http://localhost:4200. Nginx serves the built app and proxies `/api` to the API container. The API is also on http://localhost:5000, with Swagger at http://localhost:5000/swagger. `orders.db` is stored in the named volume `orders-data`.
 
 ## Tests
