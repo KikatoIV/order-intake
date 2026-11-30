@@ -161,6 +161,109 @@ async function waitForScrollSettle(page) {
   await pause(400);
 }
 
+async function seedListOrders(count = 33) {
+  const headers = { 'Content-Type': 'application/json', 'X-Staff-Id': STAFF_ID };
+  for (let i = 0; i < count; i++) {
+    const res = await fetch(`${API}/api/orders`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        externalRef: `PO-LIST-${String(i + 1).padStart(3, '0')}`,
+        customer: {
+          id: `cust-list-${i + 1}`,
+          name: `List Customer ${i + 1}`,
+          email: `list${i + 1}@example.com`,
+        },
+        currency: 'GBP',
+        lines: [{ sku: 'WIDGET-A', name: 'Widget Alpha', quantity: 1, unitPrice: 10 }],
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`list seed ${i + 1} failed: ${res.status}`);
+    }
+    await pause(3500);
+  }
+}
+
+async function scrollOrdersCardToEnd(page) {
+  await page.evaluate(async () => {
+    const scroller = document.querySelector('.orders-scroll');
+    if (!(scroller instanceof HTMLElement)) {
+      throw new Error('missing .orders-scroll');
+    }
+    scroller.scrollTop = scroller.scrollHeight;
+    let lastTop = -1;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const top = scroller.scrollTop;
+      const maxTop = scroller.scrollHeight - scroller.clientHeight;
+      if (Math.abs(top - lastTop) < 0.5 && top >= maxTop - 1) {
+        return;
+      }
+      lastTop = top;
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  });
+  await pause(400);
+}
+
+async function assertOrdersListLastRowAboveFab(page, label) {
+  await page.locator('.fab-create').waitFor({ state: 'visible' });
+  await page.waitForSelector('.orders-scroll tbody tr', { timeout: 30_000 });
+  const rowCount = await page.locator('.orders-scroll tbody tr').count();
+  if (rowCount < 30) {
+    throw new Error(`${label}: expected 30+ orders, saw ${rowCount}`);
+  }
+  await scrollOrdersCardToEnd(page);
+  const result = await page.evaluate((gap) => {
+    const scroller = document.querySelector('.orders-scroll');
+    const lastRow = scroller?.querySelector('tbody tr:last-child');
+    const fabEl = document.querySelector('.fab-create');
+    if (!(lastRow instanceof HTMLElement && fabEl instanceof HTMLElement)) {
+      return { ok: false, reason: 'missing last row or fab' };
+    }
+    const lastBottom = lastRow.getBoundingClientRect().bottom;
+    const fabTop = fabEl.getBoundingClientRect().top;
+    const limit = fabTop - gap;
+    const ok = lastBottom <= limit + 0.5;
+    return {
+      ok,
+      lastBottom,
+      fabTop,
+      limit,
+      gap,
+      rowCount: scroller?.querySelectorAll('tbody tr').length ?? 0,
+    };
+  }, FAB_CLEARANCE_PX);
+  if (!result.ok) {
+    throw new Error(`${label} FAB clearance: ${JSON.stringify(result)}`);
+  }
+  console.log(`${label} FAB clearance:`, result);
+  return result;
+}
+
+async function captureOrdersListBottomShots(browser) {
+  await seedListOrders(33);
+  await pause(5000);
+  const results = {};
+  for (const width of [1440, 375]) {
+    await pause(3000);
+    const context = await prepContext(browser, width);
+    const page = await context.newPage();
+    await page.goto(`${BASE}/orders`, { waitUntil: 'load' });
+    await selectRep(page);
+    await assertNoBanners(page, `list-${width} (after load)`);
+    await page.waitForSelector('.orders-scroll', { timeout: 30_000 });
+    results[width] = await assertOrdersListLastRowAboveFab(page, `list-${width}-bottom`);
+    await pause(500);
+    const file = path.join(ARTIFACTS, `list-${width}-bottom.png`);
+    await page.screenshot({ path: file, fullPage: false });
+    console.log('wrote', file);
+    await context.close();
+  }
+  return results;
+}
+
 async function assertInboxBottomAboveFab(page, label) {
   await page.locator('.fab-create').waitFor({ state: 'visible' });
   await waitForScrollSettle(page);
@@ -360,6 +463,7 @@ async function captureReviewBatch(browser) {
   await capturePickedLongEmail375(browser);
   await captureDetailShots(browser, orderId);
   await captureInboxBottomShots(browser);
+  await captureOrdersListBottomShots(browser);
 }
 
 async function main() {
@@ -368,6 +472,12 @@ async function main() {
   await pause(2000);
 
   const browser = await chromium.launch();
+
+  if (process.env.SCREENSHOT_LIST_ONLY === '1') {
+    await captureOrdersListBottomShots(browser);
+    await browser.close();
+    return;
+  }
 
   if (
     process.env.SCREENSHOT_DETAIL_ONLY === '1' ||

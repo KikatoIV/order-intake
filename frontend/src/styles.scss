@@ -102,7 +102,7 @@ a:hover {
   padding-bottom: 0;
 }
 
-.shell--fab #content:not(:has(.orders-route)) {
+.shell--fab #content {
   padding-bottom: calc(2.5rem + $space-4);
 }
 

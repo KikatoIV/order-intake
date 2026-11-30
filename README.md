@@ -75,7 +75,7 @@ cd frontend && npm test
 
 `npm test` runs Vitest once and exits. It does not need a browser.
 
-Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **64** Angular unit tests in **12** files.
+Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **65** Angular unit tests in **12** files.
 
 Brief (f) Playwright screenshots (`scripts/capture-f-screenshots.mjs`, API + UI running) land in `/opt/cursor/artifacts` as `f-<state>-<1440|375>.png`.
 
