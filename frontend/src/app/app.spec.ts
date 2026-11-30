@@ -97,4 +97,36 @@ describe('shell', () => {
     orders.flush([]);
     next.verify();
   });
+
+  it('with no rep selected, the inbox is not requested', async () => {
+    const fixture = await start(null);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush([ada]);
+    fixture.detectChanges();
+
+    http.expectNone('/api/inbox');
+    expect(fixture.nativeElement.querySelector('.nav-count')?.textContent?.trim()).toBe('0');
+    http.verify();
+  });
+
+  it('when the staff load fails, the stored id is cleared and is not sent', async () => {
+    const fixture = await start('s1');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush(
+      { title: 'Service Unavailable', status: 503, detail: 'Staff directory is down.' },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
+    fixture.detectChanges();
+
+    http.expectNone('/api/inbox');
+    expect(localStorage.getItem(STAFF_KEY)).toBeNull();
+    expect(TestBed.inject(CurrentStaff).staffId()).toBeNull();
+    expect((fixture.nativeElement.querySelector('#sales-rep') as HTMLSelectElement).value).toBe('');
+
+    TestBed.inject(HttpClient).get('/api/orders').subscribe();
+    const orders = http.expectOne('/api/orders');
+    expect(orders.request.headers.has('X-Staff-Id')).toBe(false);
+    orders.flush([]);
+    http.verify();
+  });
 });

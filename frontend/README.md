@@ -7,7 +7,7 @@ Angular app for creating, listing, and updating orders. Screens:
 - Order details, with status changes, a pending-update count, and comments
 - Inbox of pending changes on orders you created
 
-The signed-in rep is the sales rep selected in the header. That id is stored in `localStorage` and sent as `X-Staff-Id` on requests. Reads work without it. Writes without it return 400.
+The signed-in rep is the sales rep selected in the header. That id is stored in `localStorage`. Once a rep is picked, `X-Staff-Id` is sent on every request. With no rep selected, the header is not sent.
 
 The dev server proxies `/api` to the orders API.
 

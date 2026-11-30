@@ -4,7 +4,7 @@ import { CurrentStaff } from './current-staff';
 
 export const staffIdInterceptor: HttpInterceptorFn = (req, next) => {
   const staffId = inject(CurrentStaff).staffId();
-  if (!staffId || req.method !== 'POST') {
+  if (!staffId) {
     return next(req);
   }
   return next(req.clone({ setHeaders: { 'X-Staff-Id': staffId } }));
