@@ -34,7 +34,7 @@ public sealed class OrderRepository : IOrderRepository
     public async Task<IReadOnlyList<Order>> ListByCreatedDescAsync(CancellationToken cancellationToken) =>
         await Read()
             .OrderByDescending(order => order.CreatedAt)
-            .ThenByDescending(order => EF.Property<long>(order, "SqliteRowId"))
+            .ThenByDescending(order => order.Id)
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Order>> ListByCreatorWithPendingRequestsAsync(Guid createdByStaffId, CancellationToken cancellationToken) =>
@@ -42,6 +42,7 @@ public sealed class OrderRepository : IOrderRepository
             .Where(order => order.CreatedByStaffId == createdByStaffId
                 && order.UpdateRequests.Any(request => request.Status == UpdateRequestStatus.Pending))
             .OrderByDescending(order => order.CreatedAt)
+            .ThenByDescending(order => order.Id)
             .ToListAsync(cancellationToken);
 
     public async Task<bool> SaveNewAsync(Order order, CancellationToken cancellationToken)

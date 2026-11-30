@@ -46,7 +46,14 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         };
 
         if (detail is null)
+        {
+            _logger.LogError(
+                exception,
+                "Unhandled {Method} {Path}",
+                httpContext.Request.Method,
+                httpContext.Request.Path.Value);
             return false;
+        }
 
         LogClientError(httpContext, status, detail);
         var extensions = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -62,6 +69,7 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         var level = status switch
         {
             StatusCodes.Status400BadRequest => LogLevel.Information,
+            StatusCodes.Status403Forbidden => LogLevel.Warning,
             StatusCodes.Status404NotFound => LogLevel.Information,
             StatusCodes.Status409Conflict => LogLevel.Warning,
             _ => LogLevel.Warning
@@ -71,7 +79,7 @@ public sealed class ApiExceptionHandler : IExceptionHandler
             "Client error {Status} {Method} {Path}: {Detail}",
             status,
             httpContext.Request.Method,
-            httpContext.Request.Path.Value,
+            httpContext.Request.Path.Value ?? string.Empty,
             detail);
     }
 
