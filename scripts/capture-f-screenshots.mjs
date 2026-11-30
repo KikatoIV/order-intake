@@ -7,6 +7,34 @@ const BASE = process.env.F_SCREENSHOT_BASE ?? 'http://localhost:4200';
 const API = process.env.F_SCREENSHOT_API ?? 'http://localhost:5000';
 
 const STAFF_ID = '6f1c5c2e-1b7a-4c0d-9a11-0b5d2e6a7c31';
+const STAFF_NAME = 'Ada Okonkwo';
+
+async function waitForApiReady() {
+  const deadline = Date.now() + 120_000;
+  let lastStatus = 'unreachable';
+  while (Date.now() < deadline) {
+    try {
+      const direct = await fetch(`${API}/api/staff`);
+      if (direct.ok) {
+        return;
+      }
+      lastStatus = `direct ${direct.status}`;
+    } catch {
+      lastStatus = 'direct unreachable';
+    }
+    try {
+      const proxied = await fetch(`${BASE}/api/staff`);
+      if (proxied.ok) {
+        return;
+      }
+      lastStatus = `proxy ${proxied.status}`;
+    } catch {
+      lastStatus = 'proxy unreachable';
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error(`API not ready (${lastStatus})`);
+}
 
 async function seedOrders() {
   const payload = (ref, customerId, customerName, email, sku, name, price) => ({
@@ -45,30 +73,56 @@ async function prepContext(browser, width) {
     viewport: { width, height: width === 375 ? 812 : 900 },
     ...(width === 375 ? devices['iPhone SE'] : {}),
   });
-  await context.addInitScript((staffId) => {
-    localStorage.setItem('order-intake.staff-id', staffId);
-    localStorage.setItem('order-intake.staff-onboarded', '1');
-  }, STAFF_ID);
+  await context.addInitScript(
+    ({ staffId, onboarded }) => {
+      localStorage.setItem('order-intake.staff-id', staffId);
+      localStorage.setItem('order-intake.staff-onboarded', onboarded);
+    },
+    { staffId: STAFF_ID, onboarded: '1' },
+  );
   return context;
+}
+
+async function ensureAppReady(page) {
+  await waitForApiReady();
+  await page.goto(`${BASE}/orders/new`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('#sales-rep:not([disabled])');
+  const banner = page.locator('.shell > .banner-error');
+  if (await banner.isVisible()) {
+    const text = await banner.textContent();
+    throw new Error(`Unexpected shell error banner: ${text?.trim()}`);
+  }
+  const rep = page.locator('#sales-rep');
+  const current = await rep.inputValue();
+  if (!current) {
+    await rep.selectOption({ label: STAFF_NAME });
+  }
+  await page.waitForFunction(() => {
+    const select = document.querySelector('#sales-rep');
+    return select instanceof HTMLSelectElement && select.value !== '';
+  });
+  const modal = page.locator('.rep-slot--modal');
+  if (await modal.isVisible()) {
+    throw new Error('Sales rep modal still open');
+  }
 }
 
 async function shot(page, name, width, ready) {
   await ready(page);
   await page.waitForTimeout(300);
+  const banner = page.locator('.shell > .banner-error');
+  if (await banner.isVisible()) {
+    const text = await banner.textContent();
+    throw new Error(`Refusing screenshot ${name}: banner shown (${text?.trim()})`);
+  }
   const file = path.join(ARTIFACTS, `f-${name}-${width}.png`);
   await page.screenshot({ path: file, fullPage: true });
   console.log('wrote', file);
 }
 
-async function suggestOnly(page, name, width, run) {
-  const context = await page.context();
-  const fresh = await context.newPage();
-  await shot(fresh, name, width, run);
-  await fresh.close();
-}
-
 async function main() {
   await mkdir(ARTIFACTS, { recursive: true });
+  await waitForApiReady();
 
   const browser = await chromium.launch();
   for (const width of [1440, 375]) {
@@ -76,26 +130,26 @@ async function main() {
     const page = await context.newPage();
 
     await shot(page, 'empty', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+      await ensureAppReady(p);
       await p.waitForSelector('#customer-search');
     });
 
-    await suggestOnly(page, 'customer-suggest', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+    await shot(page, 'customer-suggest', width, async (p) => {
+      await ensureAppReady(p);
       await p.fill('#customer-search', 'northwind');
       await p.waitForTimeout(350);
       await p.waitForSelector('.suggest-list li');
     });
 
-    await suggestOnly(page, 'sku-suggest', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+    await shot(page, 'sku-suggest', width, async (p) => {
+      await ensureAppReady(p);
       await p.fill('#line-0-sku', 'TSH-M');
       await p.waitForTimeout(350);
       await p.waitForSelector('.suggest-list li');
     });
 
     await shot(page, 'customer-addnew', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+      await ensureAppReady(p);
       await p.getByRole('button', { name: 'Add new customer' }).click();
       await p.waitForSelector('#customer-id');
     });
@@ -103,23 +157,21 @@ async function main() {
     await context.close();
   }
 
-  await seedOrders().catch(() => {
-    console.warn('seed skipped; is the API running?');
-  });
+  await seedOrders();
 
   for (const width of [1440, 375]) {
     const context = await prepContext(browser, width);
     const page = await context.newPage();
 
     await shot(page, 'email-match', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+      await ensureAppReady(p);
       await p.getByRole('button', { name: 'Add new customer' }).click();
       await p.fill('#customer-email', 'ada.north@example.com');
       await p.waitForSelector('#customer-email-reuse');
     });
 
     await shot(page, 'lines', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+      await ensureAppReady(p);
       await p.getByRole('button', { name: 'Add line' }).click();
       await p.fill('#line-0-sku', 'SH-40-GRN');
       await p.fill('#line-0-name', 'Green shirt 40');
@@ -132,7 +184,7 @@ async function main() {
     });
 
     await shot(page, 'comment-hint', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
+      await ensureAppReady(p);
       await p.getByRole('button', { name: 'Add new customer' }).click();
       await p.fill('#customer-id', 'cust-ada');
       await p.fill('#customer-name', 'Ada North');
@@ -147,4 +199,7 @@ async function main() {
   await browser.close();
 }
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
