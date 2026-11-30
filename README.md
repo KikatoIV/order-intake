@@ -25,13 +25,11 @@ From the repo root:
 run.bat
 ```
 
-`run.sh` restores, starts both processes, and stops both on Ctrl+C. `run.bat` restores and opens two windows, "Order Intake API" and "Order Intake UI". Close the windows to stop. The first run with `frontend/` present runs `npm ci`. Later runs skip it.
+`run.sh` restores, starts both processes, and stops both on Ctrl+C. `run.bat` restores and opens two windows, "Order Intake API" and "Order Intake UI". Close the windows to stop. The first run runs `npm ci` in `frontend/`. Later runs skip it.
 
 - API: http://localhost:5000
 - Swagger (Development): http://localhost:5000/swagger
 - UI: http://localhost:4200
-
-If `frontend/` is not in the checkout yet, the scripts start the API and say so.
 
 ## Manual start
 
@@ -55,7 +53,7 @@ On Windows the same commands work in two `cmd` windows. Use `src\OrderIntake.Api
 
 ## Docker
 
-Requires `frontend/` in the repo (the web image runs `npm ci` and `npm run build` there).
+The web image runs `npm ci` and `npm run build` in `frontend/`.
 
 ```bash
 docker compose up --build
@@ -125,7 +123,7 @@ Rate limits default to 60 reads and 20 writes per minute per client IP (`RateLim
 | `src/OrderIntake.Infrastructure` | EF Core and SQLite. |
 | `src/OrderIntake.Api` | HTTP, rate limits, Swagger. |
 | `tests/` | Domain, application (SQLite), and API tests. |
-| `frontend/` | Angular app. Added from its own branch. |
+| `frontend/` | Angular UI (form, list, inbox). |
 | `run.sh`, `run.bat` | One-command local start. |
 | `Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` | Optional container start. |
 | [SOLUTION.md](SOLUTION.md) | Why it is built this way. |
