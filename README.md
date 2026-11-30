@@ -75,6 +75,8 @@ cd frontend && npm test
 
 `npm test` runs Vitest once and exits. It does not need a browser.
 
+Latest counts on the review-fixes branch: **34** Domain, **11** Application, **31** API (**76** total); **27** Angular unit tests in **8** files.
+
 ## Demo
 
 1. Open http://localhost:4200 and pick Ada Okonkwo in the header.
@@ -86,7 +88,7 @@ cd frontend && npm test
 
 ## API
 
-Writes need `X-Staff-Id`. So does `GET /api/inbox`. Other reads do not. A missing or unknown id is `400` ProblemDetails with detail `select a sales rep`. Validation errors (including invalid JSON or non-integer quantities) are `400` ValidationProblemDetails keyed by JSON path. Every error is ProblemDetails. A `409` on resubmit while the order is not Pending includes extension `existingOrderId`. Timestamps in JSON use UTC with a `Z` suffix.
+Writes need `X-Staff-Id`. So does `GET /api/inbox`. Other reads do not. A missing or unknown id is `400` ProblemDetails with detail `Select a sales rep (X-Staff-Id header).`. Validation errors (including invalid JSON or non-integer quantities) are `400` ValidationProblemDetails keyed by JSON path. Every error is ProblemDetails. A `409` on resubmit while the order is not Pending includes extension `existingOrderId`. Timestamps in JSON use UTC with a `Z` suffix.
 
 `POST /api/orders` returns an envelope: `outcome`, `message`, `order`, and `updateRequest` when there is one.
 

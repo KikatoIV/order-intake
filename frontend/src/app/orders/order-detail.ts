@@ -25,6 +25,7 @@ export class OrderDetail {
   protected readonly loading = signal(true);
   protected readonly error = signal<ApiError | null>(null);
   protected readonly notice = signal<string | null>(null);
+  protected readonly noticeKind = signal<'info' | 'warning'>('info');
   protected readonly updating = signal(false);
   protected readonly statusError = signal<string | null>(null);
   protected readonly comments = signal<OrderComment[]>([]);
@@ -45,7 +46,9 @@ export class OrderDetail {
         return;
       }
       this.currentId = id;
-      this.notice.set(this.readNotice(id));
+      const notice = this.readNoticeState(id);
+      this.notice.set(notice?.text ?? null);
+      this.noticeKind.set(notice?.kind ?? 'info');
       this.statusError.set(null);
       this.commentDraft.set('');
       this.postingComment.set(false);
@@ -68,6 +71,14 @@ export class OrderDetail {
       this.statusError.set('Select a sales rep.');
       return;
     }
+    if (status === 'Cancelled') {
+      const ok = globalThis.confirm(
+        `Cancel ${current.externalRef}? This cannot be undone.`,
+      );
+      if (!ok) {
+        return;
+      }
+    }
     this.updating.set(true);
     this.statusError.set(null);
     this.api.setStatus(current.id, status).subscribe({
@@ -79,7 +90,7 @@ export class OrderDetail {
       error: (error: ApiError) => {
         this.updating.set(false);
         this.statusError.set(errorMessage(error));
-        this.reload();
+        this.reloadQuiet();
       },
     });
   }
@@ -203,10 +214,35 @@ export class OrderDetail {
     });
   }
 
-  private readNotice(id: string): string | null {
-    const state = this.location.getState() as { notice?: unknown; noticeOrderId?: unknown } | null;
+  private reloadQuiet(): void {
+    const id = this.currentId;
+    if (!id) {
+      return;
+    }
+    const token = ++this.request;
+    this.api.get(id).subscribe({
+      next: (order) => {
+        if (token !== this.request) {
+          return;
+        }
+        this.order.set(order);
+        this.title.setTitle(`${order.externalRef} · Order intake`);
+      },
+      error: () => {
+        /* keep the last good view */
+      },
+    });
+  }
+
+  private readNoticeState(id: string): { text: string; kind: 'info' | 'warning' } | null {
+    const state = this.location.getState() as {
+      notice?: unknown;
+      noticeKind?: unknown;
+      noticeOrderId?: unknown;
+    } | null;
     if (typeof state?.notice === 'string' && state.noticeOrderId === id) {
-      return state.notice;
+      const kind = state.noticeKind === 'warning' ? 'warning' : 'info';
+      return { text: state.notice, kind };
     }
     return null;
   }

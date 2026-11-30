@@ -182,6 +182,9 @@ export class OrderForm {
     if (this.lines.hasError('atLeastOne')) {
       return 'Add at least one line.';
     }
+    if (this.lines.hasError('duplicateSku')) {
+      return 'Each line needs a different SKU.';
+    }
     return null;
   }
 
@@ -231,14 +234,20 @@ export class OrderForm {
           this.focusReview();
           return;
         }
-        const notice =
-          result.outcome === 'updated'
-            ? 'Your changes were applied.'
-            : result.outcome === 'existing'
-              ? result.message || 'This order already exists. No changes were made.'
-              : null;
+        let notice: string | null = null;
+        let noticeKind: 'info' | 'warning' = 'info';
+        if (result.outcome === 'created') {
+          notice = 'Order created.';
+        } else if (result.outcome === 'updated') {
+          notice = 'Your changes were applied.';
+        } else if (result.outcome === 'existing') {
+          notice = result.message || 'This order already exists. No changes were made.';
+          noticeKind = 'warning';
+        }
         void this.router.navigate(['/orders', result.order.id], {
-          state: notice ? { notice, noticeOrderId: result.order.id } : {},
+          state: notice
+            ? { notice, noticeKind, noticeOrderId: result.order.id }
+            : {},
         });
       },
       error: (error: ApiError) => {
@@ -337,15 +346,15 @@ function toCreateRequest(value: {
 }
 
 function duplicateSkuFlags(skus: readonly string[]): boolean[] {
-  const trimmed = skus.map((sku) => sku.trim());
+  const keys = skus.map((sku) => sku.trim().toUpperCase());
   const counts = new Map<string, number>();
-  for (const sku of trimmed) {
-    if (sku === '') {
+  for (const key of keys) {
+    if (key === '') {
       continue;
     }
-    counts.set(sku, (counts.get(sku) ?? 0) + 1);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return trimmed.map((sku) => sku !== '' && (counts.get(sku) ?? 0) > 1);
+  return keys.map((key) => key !== '' && (counts.get(key) ?? 0) > 1);
 }
 
 function requiredTrimmed(max: number): ValidatorFn {

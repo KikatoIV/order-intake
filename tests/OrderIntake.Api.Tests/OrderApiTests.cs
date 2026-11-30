@@ -128,7 +128,19 @@ public class OrderApiTests : IClassFixture<OrderApiFactory>
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
         Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
-        Assert.Equal("select a sales rep", problem.RootElement.GetProperty("detail").GetString());
+        Assert.Equal("Select a sales rep (X-Staff-Id header).", problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Inbox_MissingStaffHeader_Returns400SelectASalesRep()
+    {
+        var response = await _factory.CreateClient().GetAsync("/api/inbox");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("Select a sales rep (X-Staff-Id header).", problem.RootElement.GetProperty("detail").GetString());
     }
 
     [Fact]

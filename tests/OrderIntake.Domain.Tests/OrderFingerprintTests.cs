@@ -41,5 +41,13 @@ public class OrderFingerprintTests
         Assert.NotEqual(first.RequestFingerprint, differentQuantity.RequestFingerprint);
     }
 
+    [Fact]
+    public void Order_Fingerprint_ChangesWhenNotesChange()
+    {
+        var withNotes = Samples.Create(notes: "Ship Friday");
+        var withoutNotes = Samples.Create(notes: "");
+        Assert.NotEqual(withNotes.RequestFingerprint, withoutNotes.RequestFingerprint);
+    }
+
     private static LineInput ToInput(OrderLine line) => new(line.Sku, line.Name, line.Quantity, line.UnitPrice);
 }

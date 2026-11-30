@@ -172,20 +172,24 @@ public class SubmitOutcomeTests
             await Submit.OrderAsync(TestApp.Orders(scope), quantity: 1);
         }
 
+        Guid graceRequestId;
         app.Staff.StaffId = StaffIds.Grace;
         await using (var grace = app.Open())
         {
             var requested = Assert.IsType<SubmitOrderResult.UpdateRequested>(
                 await Submit.OrderAsync(TestApp.Orders(grace), quantity: 2));
+            graceRequestId = requested.Request.Id;
             Assert.Equal(10m, requested.Order.Total);
         }
 
         app.Staff.StaffId = StaffIds.Ada;
         await using var owner = app.Open();
         var updated = Assert.IsType<SubmitOrderResult.Updated>(
-            await Submit.OrderAsync(TestApp.Orders(owner), quantity: 2));
-        Assert.Equal(20m, updated.Order.Total);
+            await Submit.OrderAsync(TestApp.Orders(owner), quantity: 3));
+        Assert.Equal(30m, updated.Order.Total);
         Assert.Equal(UpdateRequestStatus.AutoApplied, updated.Request.Status);
+        var superseded = updated.Order.UpdateRequests.Single(request => request.Id == graceRequestId);
+        Assert.Equal(UpdateRequestStatus.Superseded, superseded.Status);
     }
 
     [Fact]

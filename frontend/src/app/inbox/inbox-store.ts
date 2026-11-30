@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ApiError } from '../api/api-error';
 import { OrdersApi } from '../api/orders-api';
-import { InboxItem, MoneySide } from '../models/order';
+import { InboxItem, OrderSnapshot } from '../models/order';
 import { CurrentStaff } from '../staff/current-staff';
 
 @Injectable({ providedIn: 'root' })
@@ -56,9 +56,16 @@ function normalizeItem(item: InboxItem): InboxItem {
   };
 }
 
-function normalizeSide(side: MoneySide | undefined): MoneySide {
+function normalizeSide(side: OrderSnapshot | undefined): OrderSnapshot {
+  const customer = side?.customer;
   return {
+    customer: {
+      id: customer?.id ?? '',
+      email: customer?.email ?? '',
+      name: customer?.name ?? '',
+    },
     currency: side?.currency ?? '',
+    notes: side?.notes ?? null,
     lines: Array.isArray(side?.lines) ? [...side.lines] : [],
     ...(typeof side?.subtotal === 'number' ? { subtotal: side.subtotal } : {}),
     ...(typeof side?.total === 'number' ? { total: side.total } : {}),

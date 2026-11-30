@@ -45,7 +45,7 @@ Each submission is normalised and hashed into a fingerprint. Before hashing, lin
 | Same reference, different content, sent by another rep, order still Pending | `202 Accepted`, outcome `updateRequested`. Nothing is overwritten. An update request is created for the owner to review. Sending the same proposal again returns the same request. |
 | Same reference, different content, order no longer Pending | `409 Conflict` with extension `existingOrderId`. Confirmed, fulfilled or cancelled orders can't be changed this way. |
 
-When the owner resubmits while still Pending, the code resolves before matching another rep's pending request on the same fingerprint.
+When the owner resubmits while still Pending, the change applies directly and any other reps' pending requests on that order are marked superseded, so nobody reviews a stale diff.
 
 An accepted or auto-applied version counts as a replay so that a slow network retry of the original request can never undo a change that has already been approved.
 
@@ -53,7 +53,7 @@ An accepted or auto-applied version counts as a replay so that a slow network re
 
 ## Update requests and the current rep
 
-A different payload from another rep is treated as a request, not an overwrite, because silently replacing someone else's order is the worst outcome for a sales team. The owner sees a badge and an inbox with the current and proposed lines side by side, and accepts or rejects with an optional comment. Inbox snapshots include currency on both the current and proposed line sets.
+A different payload from another rep is treated as a request, not an overwrite, because silently replacing someone else's order is the worst outcome for a sales team. The owner sees a badge and an inbox with the current and proposed order snapshot side by side (customer, notes, currency, lines, totals), and accepts or rejects with an optional comment.
 
 - Only the rep who created the order can decide (`403` otherwise).
 - A request can only be accepted while the order is Pending, and it can only be decided once (`409`).
@@ -67,7 +67,7 @@ A different payload from another rep is treated as a request, not an overwrite, 
 
 The client sends quantity and unit price only. The server computes each line total (`quantity × unit price`, rounded to 2 decimals, half away from zero), then the subtotal as the sum of the rounded lines, then the total. Totals sent by a client are never trusted, and computing them in the `Order` aggregate means every path that creates or changes an order (submit, owner update, accepted request) produces the same numbers. The UI shows a live preview, but the server's figures are the ones stored.
 
-Validation lives in the same place: at least one line, positive whole-number quantities (integers only — non-integers are `400` with a JSON-path key such as `lines[0].quantity`), quantities up to 1,000,000, unit prices up to 1,000,000,000, non-negative prices with at most 2 decimals, no duplicate SKUs, a valid email, a 3-letter currency, and length limits on text. Invalid JSON bodies map to `400` ValidationProblemDetails keyed by JSON path.
+Validation lives in the same place: at least one line, at most 100 lines, positive whole-number quantities (integers only — non-integers are `400` with a JSON-path key such as `lines[0].quantity`), quantities up to 1,000,000, unit prices up to 1,000,000,000, non-negative prices with at most 2 decimals, no duplicate SKUs, SKU length up to 64 and line name up to 200, a valid email, a 3-letter currency, and length limits on text. Invalid JSON bodies map to `400` ValidationProblemDetails keyed by JSON path.
 
 ## Status state machine
 
@@ -84,7 +84,7 @@ The table lives in one place in the domain. The API returns `allowedTransitions`
 
 ## Errors
 
-Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Handled client errors log at **Information** or **Warning** with status, method, path and detail only — no stack trace. Unhandled failures still surface as **500**; `ApiExceptionHandler` logs them at **Error** with the exception before the pipeline handles the response. EF SQL/update noise and duplicate exception-handler middleware lines for handled cases are suppressed via log levels. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
+Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Unmatched routes and other empty status responses go through `UseStatusCodePages()` so clients still get ProblemDetails (for example `GET /api/orders/abc` → `404`). Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Handled client errors log at **Information** or **Warning** with status, method, path and detail only — no stack trace. Unhandled failures still surface as **500**; `ApiExceptionHandler` logs them at **Error** with the exception before the pipeline handles the response. EF SQL/update noise and duplicate exception-handler middleware lines for handled cases are suppressed via log levels. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
 
 ## Rate limiting
 
@@ -92,7 +92,7 @@ The brief has no authentication, so the only protection is ASP.NET Core's built-
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **65 tests total:** 31 Domain, 8 Application, 26 API.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus the Angular unit tests below.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
@@ -108,6 +108,7 @@ Time comes from an injected `TimeProvider`, so tests are deterministic.
 - **Pagination and filtering.** The list is small for a take-home. I'd add cursor pagination on `createdAt` before production.
 - **Real-time notifications.** The inbox badge refreshes when you navigate. Push (SignalR) or email can be added later.
 - **Editing orders outside the duplicate flow, tax, and multi-currency.**
+- **Concurrent-change retries:** `DbUpdateException` handling still lives in Application with an EF package reference and **Microsoft.Data.Sqlite** for busy/locked retries; a production cut would move that behind Infrastructure and an application-owned `ConcurrentChangeException`.
 
 ## What I'd do next in production
 

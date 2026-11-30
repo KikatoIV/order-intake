@@ -13,7 +13,14 @@
   </div>
 } @else if (order(); as current) {
   @if (notice(); as text) {
-    <p class="banner banner-info" role="status">{{ text }}</p>
+    <p
+      class="banner"
+      [class.banner-info]="noticeKind() === 'info'"
+      [class.banner-warning]="noticeKind() === 'warning'"
+      role="status"
+    >
+      {{ text }}
+    </p>
   }
 
   <div class="page-head">
@@ -21,7 +28,6 @@
       <h1 class="ref">{{ current.externalRef }}</h1>
       <span class="badge badge-{{ statusClass(current.status) }}">{{ current.status }}</span>
     </div>
-    <p class="muted mono">{{ current.id }}</p>
     @if ((current.pendingUpdateRequestCount ?? 0) > 0) {
       <p>
         {{ current.pendingUpdateRequestCount }}
@@ -34,12 +40,12 @@
   </div>
 
   <div class="actions" role="group" aria-label="Change status">
-    @for (status of current.allowedTransitions ?? []; track status) {
+    @for (status of current.allowedTransitions ?? []; track status; let i = $index) {
       <button
         type="button"
         class="btn"
         [class.btn-danger]="status === 'Cancelled'"
-        [class.btn-primary]="status !== 'Cancelled'"
+        [class.btn-primary]="status !== 'Cancelled' && i === 0"
         [disabled]="updating() || !staff.staffId()"
         (click)="changeStatus(status)"
       >
@@ -59,31 +65,6 @@
       <p>{{ statusMessage }}</p>
     </div>
   }
-
-  <section class="panel section">
-    <h2>Customer</h2>
-    <dl class="meta">
-      <dt>Name</dt>
-      <dd>{{ current.customer.name }}</dd>
-      <dt>Email</dt>
-      <dd>{{ current.customer.email }}</dd>
-      <dt>Customer id</dt>
-      <dd class="mono">{{ current.customer.id }}</dd>
-      <dt>Created by</dt>
-      <dd>{{ current.createdBy?.name }}</dd>
-      <dt>Currency</dt>
-      <dd>{{ current.currency }}</dd>
-      <dt>Created</dt>
-      <dd>{{ current.createdAt | date: 'd MMM yyyy, HH:mm:ss' }}</dd>
-      <dt>Updated</dt>
-      <dd>{{ current.updatedAt | date: 'd MMM yyyy, HH:mm:ss' }}</dd>
-    </dl>
-  </section>
-
-  <section class="panel section">
-    <h2>Notes</h2>
-    <p class="notes">{{ notesText(current.notes) }}</p>
-  </section>
 
   <section class="panel">
     <div class="section-head">
@@ -133,6 +114,38 @@
       </div>
     </div>
   </section>
+
+  <div class="detail-meta-row">
+    <section class="panel section">
+      <h2>Customer</h2>
+      <dl class="meta">
+        <dt>Name</dt>
+        <dd>{{ current.customer.name }}</dd>
+        <dt>Email</dt>
+        <dd>{{ current.customer.email }}</dd>
+        <dt>Customer id</dt>
+        <dd class="mono">{{ current.customer.id }}</dd>
+      </dl>
+    </section>
+
+    <section class="panel section">
+      <h2>Order details</h2>
+      <dl class="meta">
+        <dt>Created by</dt>
+        <dd>{{ current.createdBy?.name }}</dd>
+        <dt>Currency</dt>
+        <dd>{{ current.currency }}</dd>
+        <dt>Created</dt>
+        <dd>{{ current.createdAt | date: 'd MMM yyyy, HH:mm:ss' }}</dd>
+        <dt>Updated</dt>
+        <dd>{{ current.updatedAt | date: 'd MMM yyyy, HH:mm:ss' }}</dd>
+        <dt>Order id</dt>
+        <dd class="mono">{{ current.id }}</dd>
+        <dt>Notes</dt>
+        <dd class="notes">{{ notesText(current.notes) }}</dd>
+      </dl>
+    </section>
+  </div>
 
   <section class="panel section">
     <h2>Comments</h2>

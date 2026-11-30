@@ -129,14 +129,6 @@ describe('new order form', () => {
     const http = TestBed.inject(HttpTestingController);
     const post = http.expectOne('/api/orders');
     expect(post.request.method).toBe('POST');
-    expect(Object.keys(post.request.body as object).sort()).toEqual([
-      'currency',
-      'customer',
-      'externalRef',
-      'lines',
-    ]);
-    const line = (post.request.body as { lines: object[] }).lines[0];
-    expect(Object.keys(line).sort()).toEqual(['name', 'quantity', 'sku', 'unitPrice']);
     expect(post.request.body).toEqual({
       externalRef: 'PO-1',
       customer: { id: 'c1', email: 'ada@example.com', name: 'Ada' },
@@ -220,7 +212,7 @@ describe('new order form', () => {
     const router = TestBed.inject(Router);
     const harness = await RouterTestingHarness.create('/quiet');
     const cases = [
-      { outcome: 'created', message: 'Created.', banner: null },
+      { outcome: 'created', message: 'Created.', banner: 'Order created.' },
       {
         outcome: 'existing',
         message: 'Order PO-1 already exists. No changes were made.',
@@ -258,9 +250,11 @@ describe('new order form', () => {
         http.expectOne('/api/orders/order-1').flush(sampleOrder());
         http.expectOne('/api/orders/order-1/comments').flush([]);
         harness.detectChanges();
-        const banner = harness.routeNativeElement?.querySelector('.banner-info');
+        const selector =
+          item.outcome === 'existing' ? '.banner-warning' : '.banner-info';
+        const banner = harness.routeNativeElement?.querySelector(selector);
         if (item.banner) {
-          expect(banner?.textContent).toContain(item.banner);
+          expect(banner?.textContent ?? '').toContain(item.banner);
         } else {
           expect(banner).toBeNull();
         }
@@ -281,7 +275,7 @@ describe('new order form', () => {
       {
         title: 'Conflict',
         status: 409,
-        detail: "order is Confirmed; changes can't be requested.",
+        detail: "Order PO-1 is Confirmed; changes can't be requested.",
         existingOrderId: 'order-9',
       },
       { status: 409, statusText: 'Conflict' },
@@ -290,9 +284,31 @@ describe('new order form', () => {
 
     const banner = root.querySelector('.banner-error');
     expect(banner?.querySelector('p')?.textContent?.trim()).toBe(
-      "order is Confirmed; changes can't be requested.",
+      "Order PO-1 is Confirmed; changes can't be requested.",
     );
     expect(banner?.querySelector('a')?.getAttribute('href')).toBe('/orders/order-9');
+  });
+
+  it('duplicate SKUs including different case block submit with a message', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    writeOrder(fixture.componentInstance);
+    setInput(root, 'line-0-sku', 'widget');
+    const addLine = [...root.querySelectorAll('button.btn')].find((button) =>
+      button.textContent?.includes('Add line'),
+    );
+    if (!(addLine instanceof HTMLButtonElement)) {
+      throw new Error('missing Add line button');
+    }
+    addLine.click();
+    fixture.detectChanges();
+    setInput(root, 'line-1-sku', 'WIDGET');
+    fixture.detectChanges();
+    submit(root);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectNone('/api/orders');
+    expect(root.textContent).toContain('Each line needs a different SKU.');
   });
 
   it('with no rep selected, submit is blocked and asks for a sales rep', () => {

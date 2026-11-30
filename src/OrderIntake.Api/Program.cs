@@ -70,6 +70,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseExceptionHandler();
+app.UseStatusCodePages();
 app.UseCors();
 app.UseRateLimiter();
 app.MapOrderEndpoints();

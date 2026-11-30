@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using OrderIntake.Application.Staffing;
 using OrderIntake.Domain;
@@ -123,13 +124,20 @@ public sealed class OrderService
         DateTime now,
         CancellationToken cancellationToken)
     {
-        while (true)
+        for (var attempt = 0; attempt < 3; attempt++)
         {
             try
             {
                 return await ResolveExistingAsync(existing, prepared, staff, comment, now, cancellationToken);
             }
-            catch (DbUpdateException exception) when (_orders.IsUniqueConstraintViolation(exception))
+            catch (DbUpdateException exception) when (
+                _orders.IsUniqueConstraintViolation(exception) || IsSqliteBusyOrLocked(exception))
+            {
+                _orders.ClearChangeTracker();
+                existing = await _orders.FindTrackedByCustomerAndRefAsync(prepared.CustomerId, prepared.ExternalRef, cancellationToken)
+                    ?? throw new InvalidOperationException("The order could not be reloaded after a concurrent update.");
+            }
+            catch (SqliteException exception) when (exception.SqliteErrorCode is 5 or 6)
             {
                 _orders.ClearChangeTracker();
                 existing = await _orders.FindTrackedByCustomerAndRefAsync(prepared.CustomerId, prepared.ExternalRef, cancellationToken)
@@ -142,6 +150,10 @@ public sealed class OrderService
                     ?? throw new InvalidOperationException("The order could not be reloaded after a concurrent update.");
             }
         }
+
+        throw new UpdateConflictException(
+            $"Order {existing.ExternalRef} could not be saved after repeated concurrent updates.",
+            existing.Id);
     }
 
     private async Task<SubmitOrderResult> ResolveExistingAsync(
@@ -157,7 +169,7 @@ public sealed class OrderService
 
         if (existing.Status != OrderStatus.Pending)
             throw new UpdateConflictException(
-                $"order is {existing.Status}; changes can't be requested.",
+                $"Order {existing.ExternalRef} is {existing.Status}; changes can't be requested.",
                 existing.Id);
 
         if (staff.Id == existing.CreatedByStaffId)
@@ -229,6 +241,17 @@ public sealed class OrderService
         }
 
         return trimmed;
+    }
+
+    private static bool IsSqliteBusyOrLocked(Exception exception)
+    {
+        for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is SqliteException sqlite && sqlite.SqliteErrorCode is 5 or 6)
+                return true;
+        }
+
+        return false;
     }
 
     private static bool TryParseStatus(string? status, out OrderStatus parsed)

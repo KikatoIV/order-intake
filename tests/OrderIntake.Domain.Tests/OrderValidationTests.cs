@@ -100,6 +100,36 @@ public class OrderValidationTests
     }
 
     [Fact]
+    public void Order_Create_RejectsMoreThan100LinesAndOverlongSkuOrName()
+    {
+        var tooMany = Enumerable.Range(1, 101)
+            .Select(i => new LineInput($"SKU-{i}", "Widget", 1, 1m))
+            .ToArray();
+        Assert.Contains("lines", Reject(lines: tooMany).Errors.Keys);
+
+        Assert.Contains("lines[0].sku", Reject(lines: new[] { new LineInput(new string('s', 65), "Widget", 1, 1m) }).Errors.Keys);
+        Assert.Contains("lines[0].name", Reject(lines: new[] { new LineInput("SKU", new string('n', 201), 1, 1m) }).Errors.Keys);
+    }
+
+    [Fact]
+    public void Order_Create_AcceptsCapsAt100Lines64SkuAnd200Name()
+    {
+        var lines = Enumerable.Range(1, 100)
+            .Select(i => new LineInput($"SKU-{i}", "Widget", 1, 1m))
+            .ToArray();
+        Samples.CreateRaw("REF-100", "cust", "buyer@acme.test", "Buyer", "USD", null, lines);
+
+        Samples.CreateRaw(
+            "REF-LIMITS",
+            "cust",
+            "buyer@acme.test",
+            "Buyer",
+            "USD",
+            null,
+            new[] { new LineInput(new string('S', 64), new string('N', 200), 1, 1m) });
+    }
+
+    [Fact]
     public void Order_Create_RejectsAbsurdQuantityAndUnitPrice()
     {
         Assert.Contains("lines[0].quantity", Reject(lines: Samples.Lines(1_000_001)).Errors.Keys);

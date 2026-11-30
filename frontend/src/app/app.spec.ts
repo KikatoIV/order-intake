@@ -22,8 +22,18 @@ function inboxItem(id: string): InboxItem {
     requester: { id: 's2', name: 'Grace' },
     comment: null,
     createdAt: '2026-03-01T12:00:00Z',
-    current: { currency: 'GBP', lines: [] },
-    proposed: { currency: 'GBP', lines: [] },
+    current: {
+      customer: { id: 'c1', email: 'a@example.com', name: 'Acme' },
+      currency: 'GBP',
+      notes: null,
+      lines: [],
+    },
+    proposed: {
+      customer: { id: 'c1', email: 'a@example.com', name: 'Acme' },
+      currency: 'GBP',
+      notes: null,
+      lines: [],
+    },
   };
 }
 
@@ -105,7 +115,7 @@ describe('shell', () => {
     fixture.detectChanges();
 
     http.expectNone('/api/inbox');
-    expect(fixture.nativeElement.querySelector('.nav-count')?.textContent?.trim()).toBe('0');
+    expect(fixture.nativeElement.querySelector('.nav-count')).toBeNull();
     http.verify();
   });
 

@@ -11,7 +11,7 @@ public sealed class OrderApiFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseSetting("ConnectionStrings:Orders", $"Data Source={_dbPath};Default Timeout=5;Cache=Shared");
+        builder.UseSetting("ConnectionStrings:Orders", $"Data Source={_dbPath};Default Timeout=5");
         builder.UseSetting("RateLimiting:WritesPerMinute", "100000");
         builder.UseSetting("RateLimiting:ReadsPerMinute", "100000");
         builder.UseEnvironment("Development");
