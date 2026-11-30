@@ -23,7 +23,7 @@ public class SubmitRetryBoundTests
             var services = new ServiceCollection();
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<ICurrentStaff>(staff);
-            services.AddOrderInfrastructure($"Data Source={path};Default Timeout=5;Cache=Shared");
+            services.AddOrderInfrastructure($"Data Source={path};Default Timeout=5");
             services.AddScoped<IOrderRepository>(provider =>
             {
                 var inner = new OrderRepository(provider.GetRequiredService<OrderDbContext>());

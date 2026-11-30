@@ -33,7 +33,7 @@ internal sealed class TestApp : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<ICurrentStaff>(staff);
-        services.AddOrderInfrastructure($"Data Source={path};Default Timeout=5;Cache=Shared");
+        services.AddOrderInfrastructure($"Data Source={path};Default Timeout=5");
         services.AddScoped<OrderService>();
         var provider = services.BuildServiceProvider();
         await using (var scope = provider.CreateAsyncScope())

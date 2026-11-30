@@ -106,8 +106,19 @@ describe('inbox', () => {
     expect(text).toContain('Proposed');
     expect(text).toContain('Acme');
     expect(text).toContain('Acme Retail');
-    expect(root.querySelectorAll('.changed').length).toBeGreaterThanOrEqual(2);
     expect(text).toContain('Lines unchanged');
+
+    const notesCells = [...root.querySelectorAll('dd.notes')];
+    expect(
+      notesCells.some(
+        (cell) => cell.textContent?.includes('Proposed') && cell.querySelector('.changed'),
+      ),
+    ).toBe(true);
+
+    const nameCells = [...root.querySelectorAll('dd')].filter((cell) =>
+      cell.textContent?.includes('Acme Retail'),
+    );
+    expect(nameCells.some((cell) => cell.querySelector('.changed'))).toBe(true);
   });
 
   it('a customer-only change shows customer markers and lines unchanged', () => {

@@ -453,6 +453,11 @@ fieldset > .btn {
   overflow-wrap: normal;
 }
 
+.compare .data-table th:nth-child(1),
+.compare .data-table td:nth-child(1) {
+  min-width: 6rem;
+}
+
 .compare .data-table th:nth-child(2),
 .compare .data-table td:nth-child(2) {
   min-width: 8rem;

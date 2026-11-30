@@ -43,7 +43,7 @@ public class RateLimitTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseSetting("ConnectionStrings:Orders", $"Data Source={_dbPath};Default Timeout=5;Cache=Shared");
+            builder.UseSetting("ConnectionStrings:Orders", $"Data Source={_dbPath};Default Timeout=5");
             builder.UseSetting("RateLimiting:WritesPerMinute", "20");
             builder.UseSetting("RateLimiting:ReadsPerMinute", "60");
             builder.UseEnvironment("Development");

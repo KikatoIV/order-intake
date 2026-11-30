@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using OrderIntake.Application.Staffing;
 using OrderIntake.Domain;
@@ -129,7 +130,14 @@ public sealed class OrderService
             {
                 return await ResolveExistingAsync(existing, prepared, staff, comment, now, cancellationToken);
             }
-            catch (DbUpdateException exception) when (_orders.IsUniqueConstraintViolation(exception))
+            catch (DbUpdateException exception) when (
+                _orders.IsUniqueConstraintViolation(exception) || IsSqliteBusyOrLocked(exception))
+            {
+                _orders.ClearChangeTracker();
+                existing = await _orders.FindTrackedByCustomerAndRefAsync(prepared.CustomerId, prepared.ExternalRef, cancellationToken)
+                    ?? throw new InvalidOperationException("The order could not be reloaded after a concurrent update.");
+            }
+            catch (SqliteException exception) when (exception.SqliteErrorCode is 5 or 6)
             {
                 _orders.ClearChangeTracker();
                 existing = await _orders.FindTrackedByCustomerAndRefAsync(prepared.CustomerId, prepared.ExternalRef, cancellationToken)
@@ -233,6 +241,17 @@ public sealed class OrderService
         }
 
         return trimmed;
+    }
+
+    private static bool IsSqliteBusyOrLocked(Exception exception)
+    {
+        for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is SqliteException sqlite && sqlite.SqliteErrorCode is 5 or 6)
+                return true;
+        }
+
+        return false;
     }
 
     private static bool TryParseStatus(string? status, out OrderStatus parsed)
