@@ -8,6 +8,11 @@ const API = process.env.F_SCREENSHOT_API ?? 'http://localhost:5000';
 
 const STAFF_ID = '6f1c5c2e-1b7a-4c0d-9a11-0b5d2e6a7c31';
 const STAFF_NAME = 'Ada Okonkwo';
+const PAUSE_MS = 3200;
+
+async function pause(ms = PAUSE_MS) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function waitForApiReady() {
   const deadline = Date.now() + 120_000;
@@ -22,50 +27,87 @@ async function waitForApiReady() {
     } catch {
       lastStatus = 'direct unreachable';
     }
-    try {
-      const proxied = await fetch(`${BASE}/api/staff`);
-      if (proxied.ok) {
-        return;
-      }
-      lastStatus = `proxy ${proxied.status}`;
-    } catch {
-      lastStatus = 'proxy unreachable';
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
   }
   throw new Error(`API not ready (${lastStatus})`);
 }
 
-async function seedOrders() {
-  const payload = (ref, customerId, customerName, email, sku, name, price) => ({
-    externalRef: ref,
-    customer: { id: customerId, name: customerName, email },
+async function assertNoBanners(page, label) {
+  const banners = page.locator('.banner-error');
+  const count = await banners.count();
+  for (let i = 0; i < count; i++) {
+    const item = banners.nth(i);
+    if (await item.isVisible()) {
+      const text = await item.textContent();
+      throw new Error(`${label}: error banner shown (${text?.trim()})`);
+    }
+  }
+}
+
+async function selectRep(page) {
+  const rep = page.locator('#sales-rep');
+  await rep.waitFor({ state: 'visible' });
+  const disabled = await rep.isDisabled();
+  if (disabled) {
+    await page.waitForSelector('#sales-rep:not([disabled])', { timeout: 30_000 });
+  }
+  const current = await rep.inputValue();
+  if (!current) {
+    await rep.selectOption({ label: STAFF_NAME });
+  }
+  await page.waitForFunction(() => {
+    const select = document.querySelector('#sales-rep');
+    return select instanceof HTMLSelectElement && select.value !== '';
+  });
+  if (await page.locator('.rep-slot--modal').isVisible()) {
+    throw new Error('Sales rep modal still open');
+  }
+}
+
+async function ensureAppReady(page) {
+  await page.goto(`${BASE}/orders/new`, { waitUntil: 'load' });
+  await selectRep(page);
+  await assertNoBanners(page, 'ensureAppReady');
+}
+
+async function seedScreenshotData() {
+  const headers = { 'Content-Type': 'application/json', 'X-Staff-Id': STAFF_ID };
+  const detailBody = {
+    externalRef: 'PO-DETAIL-LINES',
+    customer: { id: 'cust-detail', name: 'Detail Demo Co', email: 'detail@example.com' },
     currency: 'GBP',
-    lines: [{ sku, name, quantity: 2, unitPrice: price }],
-    notes: 'Seed for screenshot catalog.',
-  });
-  await fetch(`${API}/api/orders`, {
+    notes: 'Three lines for detail screenshot.',
+    lines: [
+      { sku: 'SH-40-GRN', name: 'Green shirt size 40', quantity: 2, unitPrice: 24.5 },
+      { sku: 'TSH-M-BLK-COT-001', name: 'Black cotton tee M', quantity: 1, unitPrice: 12 },
+      { sku: 'CAP-ADJ-GRN-OS', name: 'Green adjustable cap OS', quantity: 3, unitPrice: 18.5 },
+    ],
+  };
+  const detailRes = await fetch(`${API}/api/orders`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Staff-Id': STAFF_ID },
-    body: JSON.stringify(
-      payload('PO-SCREEN', 'cust-ada', 'Ada North', 'ada.north@example.com', 'SH-40-GRN', 'Green shirt 40', 24.5),
-    ),
+    headers,
+    body: JSON.stringify(detailBody),
   });
-  await fetch(`${API}/api/orders`, {
+  if (!detailRes.ok) {
+    throw new Error(`detail seed failed: ${detailRes.status}`);
+  }
+  const detail = await detailRes.json();
+  await pause(1500);
+  const commentRes = await fetch(`${API}/api/orders`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Staff-Id': STAFF_ID },
-    body: JSON.stringify(
-      payload(
-        'PO-COMMENT',
-        'cust-ada',
-        'Ada North',
-        'ada.north@example.com',
-        'TSH-M-BLK-COT-001',
-        'Black tee M',
-        12,
-      ),
-    ),
+    headers,
+    body: JSON.stringify({
+      externalRef: 'PO-COMMENT',
+      customer: { id: 'cust-ada', name: 'Ada North', email: 'ada.north@example.com' },
+      currency: 'GBP',
+      lines: [{ sku: 'WIDGET-A', name: 'Widget Alpha', quantity: 1, unitPrice: 10 }],
+    }),
   });
+  if (!commentRes.ok) {
+    throw new Error(`comment seed failed: ${commentRes.status}`);
+  }
+  await pause(1500);
+  return detail.order.id;
 }
 
 async function prepContext(browser, width) {
@@ -83,46 +125,88 @@ async function prepContext(browser, width) {
   return context;
 }
 
-async function ensureAppReady(page) {
-  await waitForApiReady();
-  await page.goto(`${BASE}/orders/new`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('#sales-rep:not([disabled])');
-  const banner = page.locator('.shell > .banner-error');
-  if (await banner.isVisible()) {
-    const text = await banner.textContent();
-    throw new Error(`Unexpected shell error banner: ${text?.trim()}`);
-  }
-  const rep = page.locator('#sales-rep');
-  const current = await rep.inputValue();
-  if (!current) {
-    await rep.selectOption({ label: STAFF_NAME });
-  }
-  await page.waitForFunction(() => {
-    const select = document.querySelector('#sales-rep');
-    return select instanceof HTMLSelectElement && select.value !== '';
-  });
-  const modal = page.locator('.rep-slot--modal');
-  if (await modal.isVisible()) {
-    throw new Error('Sales rep modal still open');
-  }
-}
-
 async function shot(page, name, width, ready) {
   await ready(page);
-  await page.waitForTimeout(300);
-  const banner = page.locator('.shell > .banner-error');
-  if (await banner.isVisible()) {
-    const text = await banner.textContent();
-    throw new Error(`Refusing screenshot ${name}: banner shown (${text?.trim()})`);
-  }
+  await pause(800);
+  await assertNoBanners(page, `f-${name}-${width}`);
   const file = path.join(ARTIFACTS, `f-${name}-${width}.png`);
   await page.screenshot({ path: file, fullPage: true });
   console.log('wrote', file);
+  await pause();
+}
+
+async function captureDetail375Bottom(browser, orderId) {
+  await pause(5000);
+  const context = await prepContext(browser, 375);
+  const page = await context.newPage();
+  await page.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
+  await selectRep(page);
+  await assertNoBanners(page, 'detail-375-bottom (after load)');
+  await page.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
+  const lineCount = await page.locator('table.data-table tbody tr').count();
+  if (lineCount < 3) {
+    throw new Error(`detail page expected at least 3 lines, saw ${lineCount}`);
+  }
+  await page.waitForSelector('.totals');
+  const fab = page.locator('.fab-create');
+  await fab.waitFor({ state: 'visible' });
+  const lastSku = page.locator('table.data-table tbody tr').last().locator('td').first();
+  const totals = page.locator('.panel .totals');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await pause(300);
+  await totals.scrollIntoViewIfNeeded();
+  await pause(400);
+  let framed = false;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    framed = await page.evaluate(() => {
+      const lastRow = document.querySelector('table.data-table tbody tr:last-child');
+      const totalsEl = document.querySelector('.panel .totals');
+      const fabEl = document.querySelector('.fab-create');
+      if (!(lastRow instanceof HTMLElement && totalsEl instanceof HTMLElement && fabEl instanceof HTMLElement)) {
+        return false;
+      }
+      const lastRowBox = lastRow.getBoundingClientRect();
+      const totalsBox = totalsEl.getBoundingClientRect();
+      const fabBox = fabEl.getBoundingClientRect();
+      const gap = 8;
+      const aboveFab = totalsBox.bottom <= fabBox.top - gap;
+      const rowInView = lastRowBox.top >= 0 && lastRowBox.bottom <= totalsBox.top + 4;
+      const totalsInView = totalsBox.top >= 0;
+      return aboveFab && rowInView && totalsInView;
+    });
+    if (framed) {
+      break;
+    }
+    await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.35));
+    await pause(250);
+  }
+  if (!framed) {
+    throw new Error('detail-375-bottom: could not frame last line, totals, and FAB');
+  }
+  const skuText = await lastSku.textContent();
+  if (!skuText?.includes('CAP-ADJ')) {
+    throw new Error(`detail-375-bottom: expected third line SKU, saw ${skuText}`);
+  }
+  await pause(500);
+  await assertNoBanners(page, 'detail-375-bottom (before capture)');
+  const file = path.join(ARTIFACTS, 'detail-375-bottom.png');
+  await page.screenshot({ path: file, fullPage: false });
+  console.log('wrote', file);
+  await context.close();
 }
 
 async function main() {
   await mkdir(ARTIFACTS, { recursive: true });
   await waitForApiReady();
+  await pause(2000);
+
+  if (process.env.SCREENSHOT_DETAIL_ONLY === '1') {
+    const browser = await chromium.launch();
+    const orderId = process.env.DETAIL_ORDER_ID ?? (await seedScreenshotData());
+    await captureDetail375Bottom(browser, orderId);
+    await browser.close();
+    return;
+  }
 
   const browser = await chromium.launch();
   for (const width of [1440, 375]) {
@@ -137,14 +221,14 @@ async function main() {
     await shot(page, 'customer-suggest', width, async (p) => {
       await ensureAppReady(p);
       await p.fill('#customer-search', 'northwind');
-      await p.waitForTimeout(350);
+      await p.waitForTimeout(400);
       await p.waitForSelector('.suggest-list li');
     });
 
     await shot(page, 'sku-suggest', width, async (p) => {
       await ensureAppReady(p);
       await p.fill('#line-0-sku', 'TSH-M');
-      await p.waitForTimeout(350);
+      await p.waitForTimeout(400);
       await p.waitForSelector('.suggest-list li');
     });
 
@@ -155,9 +239,10 @@ async function main() {
     });
 
     await context.close();
+    await pause(3000);
   }
 
-  await seedOrders();
+  const detailOrderId = await seedScreenshotData();
 
   for (const width of [1440, 375]) {
     const context = await prepContext(browser, width);
@@ -193,31 +278,11 @@ async function main() {
       await p.waitForSelector('#changeComment-exists-hint');
     });
 
-    if (width === 375) {
-      const orders = await fetch(`${API}/api/orders`, {
-        headers: { 'X-Staff-Id': STAFF_ID },
-      }).then((res) => res.json());
-      const orderId = orders[0]?.id;
-      if (orderId) {
-        const file = path.join(ARTIFACTS, 'detail-375-bottom.png');
-        await ensureAppReady(page);
-        await page.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'networkidle' });
-        await page.evaluate(() => {
-          const shell = document.querySelector('.shell');
-          if (shell instanceof HTMLElement) {
-            shell.scrollTop = shell.scrollHeight;
-          }
-          window.scrollTo(0, document.body.scrollHeight);
-        });
-        await page.waitForTimeout(300);
-        await page.screenshot({ path: file, fullPage: false });
-        console.log('wrote', file);
-      }
-    }
-
     await context.close();
+    await pause(3000);
   }
 
+  await captureDetail375Bottom(browser, detailOrderId);
   await browser.close();
 }
 
