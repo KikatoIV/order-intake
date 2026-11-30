@@ -1,0 +1,22 @@
+---
+description: What tests are for in this repo
+globs: tests/**/*.cs
+alwaysApply: true
+---
+
+# Tests
+
+Good coverage, with a real reason for every test. Each test names the business rule it protects, in the test name or a one-line comment.
+
+Do not add:
+
+- duplicate tests that assert the same rule again
+- tests of framework plumbing (EF mapping, getters, controller passthrough, repeated rate-limiter cases)
+- padding to raise a count
+- snapshot tests
+
+Domain tests: one `Order.Create` test per validation rule, rounding edges, fingerprint equivalence (line order, casing, `1.5` vs `1.50`), and a `[Theory]` over all 16 status pairs. Leaving Pending supersedes pending update requests. `ApplyUpdate` revalidates and recomputes the total. Domain tests pass a `DateTime`; they do not use a clock.
+
+Application tests hit real SQLite through `OrderService` and `FakeTimeProvider`. Cover created, existing (the en-dash message), one update request and its replay, owner auto-apply, `409` when the order is not Pending, replay of an earlier accepted version, a race on two contexts, non-creator `403`, deciding twice, accepting supersedes the others, and the inbox scoped to the creator.
+
+API tests are two `WebApplicationFactory` cases: one for the submit envelope, the `Idempotent-Replay` header, and the ProblemDetails shape, and one `429` smoke test with `Retry-After`.

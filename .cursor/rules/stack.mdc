@@ -1,0 +1,14 @@
+---
+description: Order intake stack and runtime
+alwaysApply: true
+---
+
+# Stack
+
+- Backend: .NET 8 ASP.NET Core, EF Core, SQLite. The database file `orders.db` is created on startup. No setup step. Timestamps are UTC `DateTime`. WAL and a busy timeout are set when the database opens.
+- Tests: xUnit. Application and API tests use `Microsoft.Extensions.Time.Testing.FakeTimeProvider`.
+- Frontend (separate work in `frontend/`): Angular 18+ standalone components and signals.
+- The built-in ASP.NET Core rate limiter is the only protection. Policies are `reads` (60/minute) and `writes` (20/minute), partitioned on `RemoteIpAddress` or `"unknown"`. Rejection is ProblemDetails `429` with `Retry-After`. No forwarded headers.
+- No authentication. The current sales rep is the `X-Staff-Id` header behind `ICurrentStaff`. No extra hosting project.
+- The API listens on `http://localhost:5000`. The Angular dev server proxy should target that origin. Swagger is enabled only in Development. CORS allows `http://localhost:4200`.
+- Backend work must not create or edit `frontend/`.
