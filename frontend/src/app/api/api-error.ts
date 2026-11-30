@@ -79,7 +79,32 @@ export function errorMessage(error: ApiError): string {
   if (error.status === 429) {
     return rateLimitMessage(error.retryAfterSeconds);
   }
+  if (error.status === 400) {
+    return 'Some fields need attention.';
+  }
   return error.detail || error.title;
+}
+
+export function readableFieldName(path: string): string {
+  const words: string[] = [];
+  for (const part of path.split('.').filter((segment) => segment.length > 0)) {
+    if (/^\d+$/.test(part)) {
+      words.push(String(Number(part) + 1));
+      continue;
+    }
+    if (part === 'lines') {
+      words.push('line');
+      continue;
+    }
+    words.push(
+      part
+        .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+        .toLowerCase(),
+    );
+  }
+  const text = words.join(' ');
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : path;
 }
 
 function fallbackTitle(status: number): string {
@@ -161,6 +186,8 @@ export function toApiError(error: unknown): ApiError {
   };
 }
 
+const UNMATCHED_FIELD_MESSAGE = 'This does not match a control.';
+
 export function applyFieldErrors(
   form: AbstractControl,
   fieldErrors: Record<string, string>,
@@ -169,11 +196,20 @@ export function applyFieldErrors(
   for (const [path, message] of Object.entries(fieldErrors)) {
     const control = form.get(path);
     if (!control) {
-      unmatched.push(message);
+      unmatched.push(unmatchedFieldLabel(path, message));
       continue;
     }
     control.setErrors({ ...(control.errors ?? {}), server: message });
     control.markAsTouched();
   }
   return unmatched;
+}
+
+function unmatchedFieldLabel(path: string, message: string): string {
+  const name = readableFieldName(path);
+  const text = message.trim();
+  if (!text || text === UNMATCHED_FIELD_MESSAGE) {
+    return name;
+  }
+  return `${name}: ${text}`;
 }

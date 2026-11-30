@@ -204,15 +204,22 @@ describe('new order form', () => {
       {
         title: 'One or more validation errors occurred.',
         status: 400,
+        detail: 'See the errors property for details.',
         errors: {
           ExternalRef: ['Ref is already used.'],
           'Lines[0].UnitPrice': ['Price is not allowed.'],
+          'Mystery.Field': ['This does not match a control.'],
         },
       },
       { status: 400, statusText: 'Bad Request' },
     );
     fixture.detectChanges();
 
+    const banner = root.querySelector('.banner-error');
+    expect(banner?.querySelector('p')?.textContent?.trim()).toBe('Some fields need attention.');
+    expect(banner?.textContent).not.toContain('See the errors property for details.');
+    expect(banner?.textContent).not.toContain('This does not match a control.');
+    expect(banner?.querySelector('li')?.textContent?.trim()).toBe('Mystery field');
     expect(root.querySelector('#externalRef-error')?.textContent).toContain('Ref is already used.');
     expect(root.querySelector('#line-0-price-error')?.textContent).toContain(
       'Price is not allowed.',

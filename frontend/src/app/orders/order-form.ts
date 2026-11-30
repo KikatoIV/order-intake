@@ -253,7 +253,7 @@ export class OrderForm {
       const unmatched = applyFieldErrors(this.form, error.fieldErrors);
       this.unmatched.set(unmatched);
       this.attempted.set(true);
-      this.formError.set(error.detail || 'Some fields need attention.');
+      this.formError.set('Some fields need attention.');
       if (unmatched.length === Object.keys(error.fieldErrors).length) {
         this.focusAlert();
       } else {
