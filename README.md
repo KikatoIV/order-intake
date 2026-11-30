@@ -61,7 +61,7 @@ docker compose up --build
 
 On Linux, run with `sudo` if your user is not in the `docker` group.
 
-The UI is http://localhost:4200. Nginx serves the built app and proxies `/api` to `http://api:5000` on the Compose network. The API image binds Kestrel to `0.0.0.0:5000`. The API is also on http://localhost:5000, with Swagger at http://localhost:5000/swagger. `orders.db` is stored in the named volume `orders-data`. To wipe Docker data: `docker compose down -v`.
+The UI is http://localhost:4200. Nginx serves the built app and proxies `/api` to `http://api:5000` on the Compose network. The API image binds Kestrel to `0.0.0.0:5000` and runs **Development** on purpose so Swagger is available at http://localhost:5000/swagger (local take-home). `orders.db` is stored in the named volume `orders-data`. To wipe Docker data: `docker compose down -v`.
 
 ## Tests
 
@@ -104,7 +104,7 @@ Writes need `X-Staff-Id`. So does `GET /api/inbox`. Other reads do not. A missin
 | GET | `/api/orders/{id}/comments` | Comments, oldest first | 200, 404 |
 | POST | `/api/orders/{id}/comments` | Add a comment. Body `{ "body": "..." }` | 201, 400, 404 |
 
-Rate limits default to 60 reads and 20 writes per minute per client IP. Override defaults in `src/OrderIntake.Api/appsettings.json` under `RateLimiting:ReadsPerMinute` and `RateLimiting:WritesPerMinute`. Over the limit is `429` with `Retry-After: 60`. Line quantity is capped at 1,000,000 and unit price at 1,000,000,000 (`400` when exceeded).
+Rate limits default to 60 reads and 20 writes per minute per client IP. Override in `src/OrderIntake.Api/appsettings.json` (`RateLimiting:ReadsPerMinute` / `RateLimiting:WritesPerMinute`) or in Docker with `RateLimiting__ReadsPerMinute` and `RateLimiting__WritesPerMinute`. Over the limit is `429` with `Retry-After: 60`. Line quantity is capped at 1,000,000 and unit price at 1,000,000,000 (`400` when exceeded).
 
 ## Seeded reps
 
