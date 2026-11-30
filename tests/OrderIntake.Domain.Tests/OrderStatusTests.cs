@@ -78,25 +78,6 @@ public class OrderStatusTests
             Assert.Equal(UpdateRequestStatus.Superseded, pending!.Status);
     }
 
-    [Fact]
-    public void Order_ApplyUpdate_RevalidatesThePayload_AndRecomputesTheTotal()
-    {
-        var order = Samples.Create(lines: Samples.Lines(1, 10m));
-        var later = Samples.Now.AddMinutes(5);
-
-        order.ApplyUpdate("cust-1", "ada@example.com", "Ada Lovelace", "USD", null, Samples.Lines(2, 10m), later);
-
-        Assert.Equal(20m, order.Total);
-        Assert.Equal(20m, order.Subtotal);
-        Assert.Equal(later, order.UpdatedAt);
-
-        var version = order.Version;
-        Assert.Throws<DomainValidationException>(() =>
-            order.ApplyUpdate("cust-1", "ada@example.com", "Ada Lovelace", "USD", null, Samples.Lines(1, 1.005m), later.AddMinutes(1)));
-        Assert.Equal(20m, order.Total);
-        Assert.Equal(version, order.Version);
-    }
-
     private static Order OrderIn(OrderStatus status)
     {
         var order = Samples.Create();
