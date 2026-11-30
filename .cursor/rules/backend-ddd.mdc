@@ -1,0 +1,19 @@
+---
+description: Light DDD layering for the order API
+globs: src/**/*.cs
+alwaysApply: true
+---
+
+# Backend layering
+
+- `OrderIntake.Domain` references no framework. No EF Core, no ASP.NET Core, no SQLite types. Domain methods take `now` as a UTC `DateTime`. The application injects `TimeProvider` and passes `GetUtcNow().UtcDateTime`.
+- `Order` is the aggregate root and owns lines, update requests, and recorded fingerprints. `Customer` is a value object. Invariants live on the aggregate: required fields and their lengths, email, currency, at least one line, positive quantity, non-negative unit price with at most 2 decimal places, unique SKUs, notes length, money rounding, and status transitions.
+- Allowed transitions are Pending to Confirmed or Cancelled, and Confirmed to Fulfilled or Cancelled. Fulfilled and Cancelled are final. Setting the status the order already has is a no-op and does not bump `Version`.
+- `Order.Version` is an int concurrency token incremented by the domain. `UpdateRequest` has no token. Decisions are guarded by `status == Pending` plus `Order.Version`. `DbUpdateConcurrencyException` is `409`.
+- Update request statuses are Pending, Accepted, Rejected, Superseded, and AutoApplied. Accepting one, or leaving Pending, marks the other pending requests Superseded. The owner resubmitting a different payload while Pending applies it through `Order.ApplyUpdate` and records AutoApplied.
+- Fingerprints are SHA-256 of canonical JSON after normalization: lines sorted by SKU, SKU trimmed and upper-case, email trimmed and lower-case, currency upper-case, decimals formatted `0.00` with invariant culture, null and empty notes the same, staff id excluded, external ref trimmed and case-sensitive. A match against the current fingerprint or any earlier accepted or auto-applied fingerprint is an existing order.
+- `total` equals `subtotal`. Line total is `Math.Round(qty * price, 2, MidpointRounding.AwayFromZero)`. Do not round the unit price. Reject a unit price whose value changes when rounded to 2 places.
+- Timestamps are stored as UTC `DateTime`. SQLite cannot `ORDER BY` a `DateTimeOffset`.
+- The Application project orchestrates. It does not reimplement invariant checks. On a unique-index race (`SqliteException` 19 / 2067) it clears the tracker, reloads the winner, and runs the same decision again.
+- Infrastructure is the only place that uses EF Core and SQLite. Turn on WAL and a busy timeout at startup. The unique index on `(CustomerId, ExternalRef)` is raw SQL after `EnsureCreated`.
+- The API maps domain errors through one `IExceptionHandler` plus `AddProblemDetails`. Success envelopes are only for `POST /api/orders`. Do not return domain entities directly; responses do not include the fingerprint. Rate-limit policies `reads` and `writes` are attached to their endpoint groups. Partition on `RemoteIpAddress ?? "unknown"`. Do not use forwarded headers.

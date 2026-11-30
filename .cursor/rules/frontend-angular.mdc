@@ -1,0 +1,38 @@
+---
+description: Angular UI standards for the order intake frontend
+globs: frontend/**/*
+alwaysApply: true
+---
+
+# Frontend
+
+The Angular app lives only in `frontend/`. Use Angular 18+ standalone components and signals (`signal`, `computed`, `effect` when an effect is actually needed). Do not introduce NgModules, NgRx, or a second component library.
+
+## Styling
+
+- One token file, `frontend/src/styles/_tokens.scss`, is the only place colours, spacing, radius, and type are defined.
+- Component styles consume those tokens (CSS variables or SCSS variables exported from that file). Do not scatter hex values, pixel sizes, or font stacks through component files.
+- No random inline styles. Do not set `style` attributes or bind `[style.*]` for layout, colour, or spacing. Put the rule in the component stylesheet.
+- Keep the order form and the orders table visually consistent: same control height, same spacing scale, same radius, same type ramp.
+
+## Accessible form
+
+- Every control has a visible `<label>` tied to it with `for` and `id`.
+- When a field is invalid, set `aria-invalid="true"` and point `aria-describedby` at the error element. Do not rely on colour alone.
+- The form is usable from the keyboard: tab reaches every control in a sensible order, Enter submits, focus is visible, and buttons are real `<button>` elements.
+
+## Table
+
+- Render orders in a `<table>` with a caption or an associated heading, a `<thead>`, and `<th scope="col">` headers.
+- Keep text readable: body size from the type tokens, comfortable row padding from the spacing tokens, and contrast from the colour tokens. Align numeric columns and do not truncate identifiers without a way to read the full value.
+
+## API
+
+- Talk to the backend at `http://localhost:5000`. Do not add auth. The dev proxy should target that origin.
+- Send the current rep as `X-Staff-Id`. That value lives in a service signal backed by `localStorage`. The interceptor reads the signal. Re-fetch when the rep changes by calling the load explicitly. Do not write signals from an `effect`.
+- `POST /api/orders` returns an envelope. `created` is a new order. `existing` is a replay. `updateRequested` means the change is waiting on the owner. `updated` means the owner's own resubmit was applied: show a banner, "Your changes were applied".
+- Parse ProblemDetails for every error. `4xx` responses are ProblemDetails, not the envelope.
+- The inbox shows current and proposed lines and totals side by side. Do not render a per-field diff.
+- The pending-request badge refreshes on navigation only. Do not poll.
+- Never change arrays in place. Replace a signal's array with a new array.
+- Delete Angular's default specs. Do not add snapshot tests.
