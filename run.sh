@@ -47,41 +47,43 @@ if ! dotnet --list-sdks 2>/dev/null | grep -Eq '^8\.'; then
 and then run this script again."
 fi
 
-if ! command -v node >/dev/null 2>&1; then
-  fail "Node.js 22.22.3 or newer (also 24.15+, or 26+) was not found.
+if [[ -f frontend/package.json ]]; then
+  if ! command -v node >/dev/null 2>&1; then
+    fail "Node.js 22.22.3 or newer (also 24.15+, or 26+) was not found.
 Angular 22 does not run on Node 18 or 20.
 Install it from https://nodejs.org/ and then run this script again."
-fi
+  fi
 
-node_version="$(node -v 2>/dev/null || true)"
-node_version="${node_version#v}"
-node_version="${node_version#V}"
-IFS='.' read -r node_major node_minor node_patch <<<"${node_version}.0.0"
-node_major="${node_major%%[^0-9]*}"
-node_minor="${node_minor%%[^0-9]*}"
-node_patch="${node_patch%%[^0-9]*}"
-node_major="${node_major:-0}"
-node_minor="${node_minor:-0}"
-node_patch="${node_patch:-0}"
+  node_version="$(node -v 2>/dev/null || true)"
+  node_version="${node_version#v}"
+  node_version="${node_version#V}"
+  IFS='.' read -r node_major node_minor node_patch <<<"${node_version}.0.0"
+  node_major="${node_major%%[^0-9]*}"
+  node_minor="${node_minor%%[^0-9]*}"
+  node_patch="${node_patch%%[^0-9]*}"
+  node_major="${node_major:-0}"
+  node_minor="${node_minor:-0}"
+  node_patch="${node_patch:-0}"
 
-node_ok=0
-if [[ "$node_major" -eq 22 ]]; then
-  if [[ "$node_minor" -gt 22 || ( "$node_minor" -eq 22 && "$node_patch" -ge 3 ) ]]; then
+  node_ok=0
+  if [[ "$node_major" -eq 22 ]]; then
+    if [[ "$node_minor" -gt 22 || ( "$node_minor" -eq 22 && "$node_patch" -ge 3 ) ]]; then
+      node_ok=1
+    fi
+  elif [[ "$node_major" -eq 24 ]]; then
+    if [[ "$node_minor" -ge 15 ]]; then
+      node_ok=1
+    fi
+  elif [[ "$node_major" -ge 26 ]]; then
     node_ok=1
   fi
-elif [[ "$node_major" -eq 24 ]]; then
-  if [[ "$node_minor" -ge 15 ]]; then
-    node_ok=1
-  fi
-elif [[ "$node_major" -ge 26 ]]; then
-  node_ok=1
-fi
 
-if [[ "$node_ok" -ne 1 ]]; then
-  fail "Node.js 22.22.3 or newer (also 24.15+, or 26+) is required.
+  if [[ "$node_ok" -ne 1 ]]; then
+    fail "Node.js 22.22.3 or newer (also 24.15+, or 26+) is required.
 Angular 22 does not run on Node 18 or 20.
 Found: v${node_version}
 Install it from https://nodejs.org/ and then run this script again."
+  fi
 fi
 
 echo "Restoring .NET projects..."

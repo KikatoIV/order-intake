@@ -5,11 +5,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "5000:5000"
-      - "4200:80"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://0.0.0.0:5000
-      ConnectionStrings__Orders: "Data Source=/data/orders.db;Default Timeout=5"
     volumes:
       - orders-data:/data
 
@@ -17,7 +14,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    network_mode: service:api
+    ports:
+      - "4200:80"
     depends_on:
       - api
 
