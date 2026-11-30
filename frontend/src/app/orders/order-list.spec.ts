@@ -59,14 +59,13 @@ describe('order list', () => {
     expect(refs).toEqual(['OLDER', 'NEWER']);
   });
 
-  it('the orders list has one floating create button and no empty-state create button', () => {
+  it('the empty orders list has no create button inside the card', () => {
     const fixture = TestBed.createComponent(OrderList);
     fixture.detectChanges();
     TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelectorAll('.fab-create')).toHaveLength(1);
     expect(root.querySelector('.empty .btn')).toBeNull();
     expect(root.querySelector('.empty-fill p')?.textContent?.trim()).toBe('No orders yet.');
   });

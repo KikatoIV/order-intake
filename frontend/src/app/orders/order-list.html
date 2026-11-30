@@ -4,7 +4,7 @@
     <p class="lede">Newest first. Open a row for lines, totals, and status.</p>
   </div>
 
-  <div class="orders-card" [class.orders-card--empty]="orders().length === 0 && !loading() && !error()">
+  <div class="orders-card">
     @if (loading()) {
       <p class="status" role="status">Loading orders…</p>
     } @else {
@@ -63,6 +63,4 @@
       }
     }
   </div>
-
-  <a class="fab-create btn btn-primary" routerLink="/orders/new">Create order</a>
 </div>

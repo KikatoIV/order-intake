@@ -7,7 +7,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { ApiError, errorMessage } from './api/api-error';
 import { InboxStore } from './inbox/inbox-store';
 import { CurrentStaff } from './staff/current-staff';
@@ -21,15 +23,32 @@ const FLIP_MS = 300;
 })
 export class App {
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly router = inject(Router);
   private readonly repSlot = viewChild<ElementRef<HTMLElement>>('repSlot');
+  private readonly repInner = viewChild<ElementRef<HTMLElement>>('repInner');
 
   protected readonly staff = inject(CurrentStaff);
   protected readonly inbox = inject(InboxStore);
   protected readonly staffModalOpen = signal(false);
+  protected readonly showCreateFab = signal(!this.router.url.startsWith('/orders/new'));
 
   constructor() {
+    this.router.events
+      .pipe(
+        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => {
+        this.showCreateFab.set(!this.router.url.startsWith('/orders/new'));
+      });
+
     effect(() => {
-      if (this.staff.loaded() && !this.staff.staffId() && !this.staff.staffOnboarded()) {
+      if (
+        this.staff.loaded() &&
+        !this.staff.staffId() &&
+        !this.staff.staffOnboarded() &&
+        !this.staff.loadError()
+      ) {
         this.staffModalOpen.set(true);
       }
     });
@@ -49,7 +68,7 @@ export class App {
     });
   }
 
-  protected async onStaff(event: Event): Promise<void> {
+  protected onStaff(event: Event): void {
     const select = event.target;
     if (!(select instanceof HTMLSelectElement)) {
       return;
@@ -67,32 +86,35 @@ export class App {
       return;
     }
 
-    const slot = this.repSlot()?.nativeElement;
-    const from = slot?.getBoundingClientRect();
+    const inner = this.repInner()?.nativeElement;
+    const first = inner?.getBoundingClientRect();
     const reduced =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     this.staff.select(id);
-    this.staffModalOpen.set(false);
     this.inbox.refresh();
+    this.staffModalOpen.set(false);
     this.cdr.detectChanges();
 
-    if (!slot || !from || reduced) {
+    if (!inner || !first || reduced) {
       return;
     }
 
-    const to = slot.getBoundingClientRect();
-    const dx = from.left - to.left;
-    const dy = from.top - to.top;
-    slot.style.transition = 'none';
-    slot.style.transform = `translate(${dx}px, ${dy}px)`;
+    const last = inner.getBoundingClientRect();
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+
+    inner.style.transition = 'none';
+    inner.style.transform = `translate(${dx}px, ${dy}px)`;
+    inner.getBoundingClientRect();
 
     requestAnimationFrame(() => {
-      slot.style.transition = `transform ${FLIP_MS}ms ease`;
-      slot.style.transform = '';
+      inner.style.transition = `transform ${FLIP_MS}ms ease`;
+      inner.style.transform = '';
       window.setTimeout(() => {
-        slot.style.transition = '';
+        inner.style.transition = '';
+        inner.style.transform = '';
       }, FLIP_MS);
     });
   }

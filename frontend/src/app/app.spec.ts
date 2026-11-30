@@ -2,7 +2,7 @@ import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { InboxItem, Staff } from './models/order';
 import { staffIdInterceptor } from './staff/staff-interceptor';
 import { CurrentStaff } from './staff/current-staff';
@@ -11,7 +11,11 @@ import { App } from './app';
 @Component({ selector: 'app-quiet', template: '' })
 class QuietPage {}
 
+@Component({ selector: 'app-stub-new-order', template: '' })
+class StubNewOrderPage {}
+
 const STAFF_KEY = 'order-intake.staff-id';
+const ONBOARDED_KEY = 'order-intake.staff-onboarded';
 const ada: Staff = { id: 's1', name: 'Ada', email: 'ada@example.com' };
 
 function inboxItem(id: string): InboxItem {
@@ -53,12 +57,15 @@ describe('shell', () => {
       localStorage.setItem(STAFF_KEY, storedId);
     }
     await TestBed.configureTestingModule({
-      imports: [App, QuietPage],
+      imports: [App, QuietPage, StubNewOrderPage],
       providers: [
         provideZonelessChangeDetection(),
         provideHttpClient(withInterceptors([staffIdInterceptor])),
         provideHttpClientTesting(),
-        provideRouter([{ path: '**', component: QuietPage }]),
+        provideRouter([
+          { path: 'orders/new', component: StubNewOrderPage },
+          { path: '**', component: QuietPage },
+        ]),
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(App);
@@ -127,13 +134,55 @@ describe('shell', () => {
 
     const dialog = fixture.nativeElement.querySelector('.rep-slot--modal[role="dialog"]');
     expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
     expect(fixture.nativeElement.querySelector('#staff-modal-title')?.textContent).toContain(
       'Choose your sales rep',
+    );
+    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+    expect(document.activeElement?.id).toBe('sales-rep');
+    http.verify();
+  });
+
+  it('with a stored rep, the onboarding modal does not open on load', async () => {
+    const fixture = await start('s1');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush([ada]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rep-slot--modal')).toBeNull();
+    http.expectOne('/api/inbox').flush([]);
+    http.verify();
+  });
+
+  it('when a rep was onboarded before but no id is stored, the modal does not open', async () => {
+    localStorage.setItem(ONBOARDED_KEY, '1');
+    const fixture = await start(null);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush([ada]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rep-slot--modal')).toBeNull();
+    http.verify();
+  });
+
+  it('when staff load fails on first visit, the modal stays closed and the error banner shows', async () => {
+    const fixture = await start(null);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush(
+      { title: 'Service Unavailable', status: 503, detail: 'Staff directory is down.' },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rep-slot--modal')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.banner-error')?.textContent).toContain(
+      'Staff directory is down.',
     );
     http.verify();
   });
 
-  it('after the first rep is chosen, the modal closes and there is no header New order button', async () => {
+  it('after the first rep is chosen, the modal closes and there is no New order button in the top bar', async () => {
     const fixture = await start(null);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/staff').flush([ada]);
@@ -148,7 +197,26 @@ describe('shell', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.rep-slot--modal')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.nav-primary a[href="/orders/new"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.topbar a[href="/orders/new"]')).toBeNull();
+    http.verify();
+  });
+
+  it('the create-order fab is hidden on the new-order form and shown elsewhere', async () => {
+    const fixture = await start('s1');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush([ada]);
+    fixture.detectChanges();
+    http.expectOne('/api/inbox').flush([]);
+    fixture.detectChanges();
+
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/orders/new');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.fab-create')).toBeNull();
+
+    await router.navigateByUrl('/inbox');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.fab-create')).not.toBeNull();
     http.verify();
   });
 

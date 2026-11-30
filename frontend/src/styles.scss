@@ -96,6 +96,21 @@ a:hover {
   padding: $space-5 $space-4 $space-7;
 }
 
+.shell:has(.orders-route) {
+  height: 100dvh;
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.shell--fab #content {
+  padding-bottom: 2.5rem;
+
+  > * {
+    margin-bottom: $space-4;
+    min-height: 0;
+  }
+}
+
 #content {
   display: flex;
   flex-direction: column;
@@ -174,8 +189,9 @@ a:hover {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .rep-slot--dock {
-    transition: transform 300ms ease;
+  .rep-slot-inner--modal,
+  .rep-slot--dock .rep-slot-inner {
+    will-change: transform;
   }
 }
 
@@ -335,7 +351,6 @@ fieldset > .btn {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding-bottom: calc(2.5rem + $space-5 + $space-4);
 }
 
 .orders-card {
@@ -343,10 +358,6 @@ fieldset > .btn {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-}
-
-.orders-card--empty {
-  align-items: stretch;
 }
 
 .empty-fill {
@@ -366,7 +377,7 @@ fieldset > .btn {
 .fab-create {
   position: fixed;
   right: max($space-4, calc((100vw - 1100px) / 2 + #{$space-4}));
-  bottom: $space-5;
+  bottom: $space-4;
   z-index: 5;
   box-shadow: 0 $space-1 $space-3 rgb(34 30 26 / 0.15);
 }
@@ -846,7 +857,6 @@ fieldset {
 
   .fab-create {
     right: $space-4;
-    bottom: $space-4;
   }
 
   .form-footer {

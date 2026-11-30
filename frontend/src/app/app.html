@@ -1,11 +1,20 @@
 <a class="skip-link" href="#content">Skip to content</a>
-<div class="shell">
+<div class="shell" [class.shell--fab]="showCreateFab()">
   @if (staffModalOpen()) {
     <div class="staff-modal-backdrop" aria-hidden="true"></div>
   }
   <header class="topbar">
-    <a class="brand" routerLink="/orders">Order intake</a>
-    <nav class="nav nav-primary" aria-label="Primary">
+    <a
+      class="brand"
+      routerLink="/orders"
+      [attr.inert]="staffModalOpen() ? '' : null"
+      >Order intake</a
+    >
+    <nav
+      class="nav nav-primary"
+      aria-label="Primary"
+      [attr.inert]="staffModalOpen() ? '' : null"
+    >
       <a
         routerLink="/orders"
         routerLinkActive="active"
@@ -29,34 +38,48 @@
       [attr.aria-modal]="staffModalOpen() ? 'true' : null"
       [attr.aria-labelledby]="staffModalOpen() ? 'staff-modal-title' : null"
     >
-      <div class="rep-slot-inner" [class.rep-slot-inner--modal]="staffModalOpen()">
+      <div
+        #repInner
+        class="rep-slot-inner"
+        [class.rep-slot-inner--modal]="staffModalOpen()"
+      >
         @if (staffModalOpen()) {
           <h2 id="staff-modal-title" class="staff-modal-title">Choose your sales rep</h2>
         }
         <div class="rep">
-        <label for="sales-rep">Sales rep</label>
-        @if (staff.loaded()) {
-          <select id="sales-rep" [value]="staff.staffId() ?? ''" (change)="onStaff($event)">
-            <option value="" [selected]="!staff.staffId()">Select a sales rep</option>
-            @for (person of staff.staff(); track person.id) {
-              <option [value]="person.id" [selected]="person.id === staff.staffId()">
-                {{ person.name }}
-              </option>
-            }
-          </select>
-        } @else {
-          <select id="sales-rep" disabled>
-            <option value="">Loading sales reps…</option>
-          </select>
-        }
+          <label for="sales-rep">Sales rep</label>
+          @if (staff.loaded()) {
+            <select id="sales-rep" [value]="staff.staffId() ?? ''" (change)="onStaff($event)">
+              <option value="" [selected]="!staff.staffId()">Select a sales rep</option>
+              @for (person of staff.staff(); track person.id) {
+                <option [value]="person.id" [selected]="person.id === staff.staffId()">
+                  {{ person.name }}
+                </option>
+              }
+            </select>
+          } @else {
+            <select id="sales-rep" disabled>
+              <option value="">Loading sales reps…</option>
+            </select>
+          }
         </div>
       </div>
     </div>
   </header>
   @if (staff.loadError(); as problem) {
-    <p class="banner banner-error" role="alert">{{ problem }}</p>
+    <p class="banner banner-error" role="alert" [attr.inert]="staffModalOpen() ? '' : null">
+      {{ problem }}
+    </p>
   }
-  <main id="content">
+  <main id="content" [attr.inert]="staffModalOpen() ? '' : null">
     <router-outlet />
   </main>
+  @if (showCreateFab()) {
+    <a
+      class="fab-create btn btn-primary"
+      routerLink="/orders/new"
+      [attr.inert]="staffModalOpen() ? '' : null"
+      >Create order</a
+    >
+  }
 </div>
