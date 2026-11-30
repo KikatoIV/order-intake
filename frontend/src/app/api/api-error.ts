@@ -79,9 +79,6 @@ export function errorMessage(error: ApiError): string {
   if (error.status === 429) {
     return rateLimitMessage(error.retryAfterSeconds);
   }
-  if (error.status === 400) {
-    return 'Some fields need attention.';
-  }
   return error.detail || error.title;
 }
 
@@ -186,8 +183,6 @@ export function toApiError(error: unknown): ApiError {
   };
 }
 
-const UNMATCHED_FIELD_MESSAGE = 'This does not match a control.';
-
 export function applyFieldErrors(
   form: AbstractControl,
   fieldErrors: Record<string, string>,
@@ -206,10 +201,5 @@ export function applyFieldErrors(
 }
 
 function unmatchedFieldLabel(path: string, message: string): string {
-  const name = readableFieldName(path);
-  const text = message.trim();
-  if (!text || text === UNMATCHED_FIELD_MESSAGE) {
-    return name;
-  }
-  return `${name}: ${text}`;
+  return `${readableFieldName(path)}: ${message.trim()}`;
 }

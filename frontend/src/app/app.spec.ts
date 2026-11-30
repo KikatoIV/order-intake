@@ -60,12 +60,9 @@ describe('shell', () => {
     const fixture = await start('s1');
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/staff').flush([ada]);
-    fixture.detectChanges();
-
-    const select = fixture.nativeElement.querySelector('#sales-rep') as HTMLSelectElement;
-    select.value = 's1';
-    select.dispatchEvent(new Event('change'));
-    http.expectOne('/api/inbox').flush([inboxItem('a'), inboxItem('b'), inboxItem('c')]);
+    const inbox = http.expectOne('/api/inbox');
+    expect(inbox.request.method).toBe('GET');
+    inbox.flush([inboxItem('a'), inboxItem('b'), inboxItem('c')]);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.nav-count')?.textContent?.trim()).toBe('3');
@@ -80,6 +77,7 @@ describe('shell', () => {
     const select = shown.nativeElement.querySelector('#sales-rep') as HTMLSelectElement;
     expect(select.value).toBe('s1');
     expect(select.selectedOptions[0]?.textContent).toContain('Ada');
+    http.expectOne('/api/inbox').flush([]);
     http.verify();
     shown.destroy();
 

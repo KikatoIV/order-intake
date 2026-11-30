@@ -15,7 +15,10 @@ export class App {
 
   constructor() {
     this.staff.load().subscribe({
-      next: (people) => this.staff.applyDirectory(people),
+      next: (people) => {
+        this.staff.applyDirectory(people);
+        this.inbox.refresh();
+      },
       error: (error: ApiError) => this.staff.fail(errorMessage(error)),
     });
   }

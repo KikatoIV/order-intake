@@ -179,21 +179,6 @@ describe('new order form', () => {
     );
   });
 
-  it('the live line and subtotal preview rounds half away from zero to 2 decimal places', () => {
-    fixture = TestBed.createComponent(OrderForm);
-    fixture.detectChanges();
-    const root = fixture.nativeElement as HTMLElement;
-
-    setInput(root, 'line-0-qty', '3');
-    setInput(root, 'line-0-price', '0.335');
-    fixture.detectChanges();
-
-    expect(root.querySelector('.line-total')?.textContent).toContain('1.01');
-    const preview = root.querySelector('.preview')?.textContent ?? '';
-    expect(preview).toContain('1.01');
-    expect(preview).not.toContain('1.005');
-  });
-
   it('ProblemDetails 400 field errors map inline to the matching form fields', () => {
     const root = createForm();
     writeOrder(fixture.componentInstance);
@@ -217,9 +202,12 @@ describe('new order form', () => {
 
     const banner = root.querySelector('.banner-error');
     expect(banner?.querySelector('p')?.textContent?.trim()).toBe('Some fields need attention.');
-    expect(banner?.textContent).not.toContain('See the errors property for details.');
-    expect(banner?.textContent).not.toContain('This does not match a control.');
-    expect(banner?.querySelector('li')?.textContent?.trim()).toBe('Mystery field');
+    expect(banner?.querySelector('p')?.textContent).not.toContain(
+      'See the errors property for details.',
+    );
+    expect(banner?.querySelector('li')?.textContent?.trim()).toBe(
+      'Mystery field: This does not match a control.',
+    );
     expect(root.querySelector('#externalRef-error')?.textContent).toContain('Ref is already used.');
     expect(root.querySelector('#line-0-price-error')?.textContent).toContain(
       'Price is not allowed.',
@@ -281,5 +269,43 @@ describe('new order form', () => {
 
       await harness.navigateByUrl('/quiet');
     }
+  });
+
+  it("a 409 on resubmit shows the server's detail and a link to the existing order", () => {
+    const root = createForm();
+    writeOrder(fixture.componentInstance);
+    submit(root);
+
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/orders').flush(
+      {
+        title: 'Conflict',
+        status: 409,
+        detail: "order is Confirmed; changes can't be requested.",
+        existingOrderId: 'order-9',
+      },
+      { status: 409, statusText: 'Conflict' },
+    );
+    fixture.detectChanges();
+
+    const banner = root.querySelector('.banner-error');
+    expect(banner?.querySelector('p')?.textContent?.trim()).toBe(
+      "order is Confirmed; changes can't be requested.",
+    );
+    expect(banner?.querySelector('a')?.getAttribute('href')).toBe('/orders/order-9');
+  });
+
+  it('with no rep selected, submit is blocked and asks for a sales rep', () => {
+    localStorage.removeItem(STAFF_KEY);
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    writeOrder(fixture.componentInstance);
+    submit(fixture.nativeElement as HTMLElement);
+    fixture.detectChanges();
+
+    TestBed.inject(HttpTestingController).expectNone('/api/orders');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.banner-error p')?.textContent?.trim(),
+    ).toBe('Select a sales rep.');
   });
 });

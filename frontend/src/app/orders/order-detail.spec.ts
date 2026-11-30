@@ -103,6 +103,69 @@ describe('order detail', () => {
     );
   });
 
+  it("a status 400 shows the server's detail", async () => {
+    localStorage.setItem('order-intake.staff-id', 's1');
+    const harness = await showOrder(sampleOrder({ allowedTransitions: ['Confirmed'] }));
+    const root = harness.routeNativeElement!;
+    const confirm = [...root.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Confirm order'),
+    );
+    if (!(confirm instanceof HTMLButtonElement)) {
+      throw new Error('missing confirm button');
+    }
+    confirm.click();
+
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/orders/order-1/status').flush(
+      {
+        title: 'Bad Request',
+        status: 400,
+        detail: 'Status Shipped is not a valid status.',
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    http.expectOne('/api/orders/order-1').flush(sampleOrder({ allowedTransitions: ['Confirmed'] }));
+    http.expectOne('/api/orders/order-1/comments').flush([]);
+    harness.detectChanges();
+
+    expect(root.querySelector('.banner-error')?.textContent).toContain(
+      'Status Shipped is not a valid status.',
+    );
+  });
+
+  it('posting a comment adds it to the thread with its author', async () => {
+    localStorage.setItem('order-intake.staff-id', 's1');
+    const harness = await showOrder(sampleOrder());
+    const root = harness.routeNativeElement!;
+    const input = root.querySelector('#new-comment');
+    if (!(input instanceof HTMLTextAreaElement)) {
+      throw new Error('missing comment box');
+    }
+    input.value = 'Ship it tomorrow.';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const add = root.querySelector('.comment-form button[type="submit"]');
+    if (!(add instanceof HTMLButtonElement)) {
+      throw new Error('missing add comment button');
+    }
+    add.click();
+
+    const http = TestBed.inject(HttpTestingController);
+    const post = http.expectOne('/api/orders/order-1/comments');
+    expect(post.request.method).toBe('POST');
+    expect(post.request.body).toEqual({ body: 'Ship it tomorrow.' });
+    post.flush({
+      id: 'comment-1',
+      author: { id: 's1', name: 'Ada' },
+      body: 'Ship it tomorrow.',
+      createdAt: '2026-04-01T12:00:00Z',
+    });
+    harness.detectChanges();
+
+    const thread = root.querySelector('.thread')?.textContent ?? '';
+    expect(thread).toContain('Ada');
+    expect(thread).toContain('Ship it tomorrow.');
+  });
+
   it('status buttons come only from allowedTransitions', async () => {
     const harness = await showOrder(sampleOrder({ allowedTransitions: ['Confirmed'] }));
     const labels = [...harness.routeNativeElement!.querySelectorAll('.actions button')].map(

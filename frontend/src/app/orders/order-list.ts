@@ -41,11 +41,7 @@ export class OrderList {
         if (token !== this.request) {
           return;
         }
-        this.orders.set(
-          [...orders].sort(
-            (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
-          ),
-        );
+        this.orders.set(orders);
         this.loading.set(false);
       },
       error: (error: ApiError) => {

@@ -37,6 +37,7 @@ export class CurrentStaff {
 
   fail(message: string): void {
     this.loadError.set(message);
+    this.select(null);
     this.loaded.set(true);
   }
 
