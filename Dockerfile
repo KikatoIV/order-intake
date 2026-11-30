@@ -15,8 +15,7 @@ COPY --from=build /app/publish .
 USER root
 RUN mkdir -p /data && chown app:app /data
 USER app
-ENV ASPNETCORE_HTTP_PORTS=5000
-ENV ASPNETCORE_URLS=http://+:5000
+ENV ASPNETCORE_URLS=http://0.0.0.0:5000
 ENV ASPNETCORE_ENVIRONMENT=Development
 ENV ConnectionStrings__Orders="Data Source=/data/orders.db;Default Timeout=5"
 EXPOSE 5000
