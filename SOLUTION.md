@@ -49,7 +49,7 @@ When the owner resubmits while still Pending, the code resolves before matching 
 
 An accepted or auto-applied version counts as a replay so that a slow network retry of the original request can never undo a change that has already been approved.
 
-**How it is enforced.** A unique index on (customer id, external reference) is the source of truth. The application looks the order up first, but that lookup is only an optimisation. If two identical requests race, both pass the lookup and both try to insert. The database rejects the second; the losing request clears its change tracker, reloads the winning order, and runs the same decision. The caller sees `200 existing`, or `202`/`409` if the content differed, never a `500` and never a duplicate. Parallel owner updates with **identical** payloads race on the unique index: one wins with `created`/`updated`, the loser reloads and returns `existing`. Parallel owner updates with **different** payloads each return `updated` and the last write wins. Tests cover these races with separate database contexts.
+**How it is enforced.** A unique index on (customer id, external reference) is the source of truth. The application looks the order up first, but that lookup is only an optimisation. If two identical requests race, both pass the lookup and both try to insert. The database rejects the second; the losing request clears its change tracker, reloads the winning order, and runs the same decision. The caller sees `200 existing`, or `202`/`409` if the content differed, never a `500` and never a duplicate. Create races collide on the (customer, external reference) unique index. Parallel owner updates with **identical** payloads collide on the fingerprint unique index: one applies `updated`, the loser reloads and returns `existing` (`created` only applies on a new reference). Parallel owner updates with **different** payloads each return `updated` and the last write wins. Tests cover these races with separate database contexts.
 
 ## Update requests and the current rep
 
@@ -80,11 +80,11 @@ Validation lives in the same place: at least one line, positive whole-number qua
 
 The table lives in one place in the domain. The API returns `allowedTransitions` with every order, so the UI only shows buttons that will work. A blocked change returns `409` with a message naming the current status and the allowed options. Asking for the status an order already has is a harmless `200`, so retries are safe. An integer version on the order catches two people changing it at the same moment; the second one gets a `409` and can refresh.
 
-`GET /api/orders` and the inbox list sort by `createdAt` descending, then order `Id`, so ties have a stable order.
+`GET /api/orders` and the inbox list sort by `createdAt` descending, then order `Id` (a GUID — stable, but not SQLite insertion order).
 
 ## Errors
 
-Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Handled client errors log at **Information** or **Warning** with status, method, path and detail only — no stack trace. Unhandled failures still surface as **500** and log at **Error** with the stack. EF SQL/update noise and duplicate exception-handler middleware lines for handled cases are suppressed via log levels. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
+Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Handled client errors log at **Information** or **Warning** with status, method, path and detail only — no stack trace. Unhandled failures still surface as **500**; `ApiExceptionHandler` logs them at **Error** with the exception before the pipeline handles the response. EF SQL/update noise and duplicate exception-handler middleware lines for handled cases are suppressed via log levels. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
 
 ## Rate limiting
 
@@ -92,7 +92,7 @@ The brief has no authentication, so the only protection is ASP.NET Core's built-
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **64 tests total:** 31 Domain, 8 Application, 25 API.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **65 tests total:** 31 Domain, 8 Application, 26 API.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
@@ -104,7 +104,7 @@ Time comes from an injected `TimeProvider`, so tests are deterministic.
 ## Left out on purpose
 
 - **Authentication and authorisation.** Not in the brief; the identity seam above is ready for it.
-- **Hosting and CI/CD.** The brief asks for local running. A run script, and optionally Docker, keeps that to one command.
+- **Hosting and CI/CD.** The brief asks for local running. A run script, and optionally Docker, keeps that to one command. The API container image runs **Development** on purpose so Swagger stays available for reviewers.
 - **Pagination and filtering.** The list is small for a take-home. I'd add cursor pagination on `createdAt` before production.
 - **Real-time notifications.** The inbox badge refreshes when you navigate. Push (SignalR) or email can be added later.
 - **Editing orders outside the duplicate flow, tax, and multi-currency.**

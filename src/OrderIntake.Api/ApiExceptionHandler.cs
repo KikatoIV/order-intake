@@ -46,7 +46,14 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         };
 
         if (detail is null)
+        {
+            _logger.LogError(
+                exception,
+                "Unhandled {Method} {Path}",
+                httpContext.Request.Method,
+                httpContext.Request.Path.Value);
             return false;
+        }
 
         LogClientError(httpContext, status, detail);
         var extensions = new Dictionary<string, object?>(StringComparer.Ordinal);
