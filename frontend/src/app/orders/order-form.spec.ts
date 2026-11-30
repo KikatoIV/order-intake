@@ -34,32 +34,54 @@ function sampleOrder(): Order {
   };
 }
 
-function writeOrder(component: OrderForm): void {
-  const form = (
-    component as unknown as {
-      form: {
+type OrderFormHarness = OrderForm & {
+  startNewCustomer(): void;
+  pickCustomer(customer: { id: string; name: string; email: string }): void;
+  useEmailReuse(): void;
+  orders: { set(value: Order[]): void };
+  form: {
+    controls: {
+      externalRef: { setValue(value: string): void };
+      customer: {
+        setValue(value: { id: string; name: string; email: string }): void;
         controls: {
-          externalRef: { setValue(value: string): void };
-          customer: { setValue(value: { id: string; name: string; email: string }): void };
-          currency: { setValue(value: string): void };
-          lines: {
-            at(index: number): {
-              controls: {
-                sku: { setValue(value: string): void };
-                name: { setValue(value: string): void };
-                quantity: { setValue(value: number): void };
-                unitPrice: { setValue(value: number): void };
-              };
-            };
+          id: { value: string; disabled: boolean };
+          email: { setValue(value: string): void };
+        };
+      };
+      currency: { setValue(value: string): void };
+      lines: {
+        length: number;
+        at(index: number): {
+          controls: {
+            sku: { setValue(value: string): void; value: string };
+            name: { setValue(value: string): void; value: string };
+            quantity: { setValue(value: number): void };
+            unitPrice: { setValue(value: number): void; value: number };
           };
         };
       };
-    }
-  ).form;
-  form.controls.externalRef.setValue('PO-1');
-  form.controls.customer.setValue({ id: 'c1', name: 'Ada', email: 'ada@example.com' });
-  form.controls.currency.setValue('GBP');
-  const line = form.controls.lines.at(0);
+    };
+  };
+  lines: { length: number };
+};
+
+function asHarness(component: OrderForm): OrderFormHarness {
+  return component as unknown as OrderFormHarness;
+}
+
+function writeOrder(component: OrderForm, customerMode: 'new' | 'picked' = 'new'): void {
+  const typed = asHarness(component);
+  const customer = { id: 'c1', name: 'Ada', email: 'ada@example.com' };
+  if (customerMode === 'picked') {
+    typed.pickCustomer(customer);
+  } else {
+    typed.startNewCustomer();
+    typed.form.controls.customer.setValue(customer);
+  }
+  typed.form.controls.externalRef.setValue('PO-1');
+  typed.form.controls.currency.setValue('GBP');
+  const line = typed.form.controls.lines.at(0);
   line.controls.sku.setValue('SKU-1');
   line.controls.name.setValue('Widget');
   line.controls.quantity.setValue(2);
@@ -112,9 +134,15 @@ describe('new order form', () => {
     TestBed.inject(HttpTestingController).verify();
   });
 
+  function flushOrderCatalog(orders: Order[] = []): void {
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush(orders);
+  }
+
   function createForm(): HTMLElement {
     localStorage.setItem(STAFF_KEY, 's1');
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    flushOrderCatalog();
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
@@ -142,6 +170,8 @@ describe('new order form', () => {
   it('quantity must be a positive integer', () => {
     fixture = TestBed.createComponent(OrderForm);
     fixture.detectChanges();
+    flushOrderCatalog();
+    fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
 
     for (const value of ['0', '-1', '1.5']) {
@@ -155,6 +185,8 @@ describe('new order form', () => {
 
   it('unit price must be at least 0 with at most 2 decimal places', () => {
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    flushOrderCatalog();
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -228,6 +260,8 @@ describe('new order form', () => {
 
     for (const item of cases) {
       const form = await harness.navigateByUrl('/orders/new', OrderForm);
+      http.expectOne('/api/orders').flush([]);
+      harness.detectChanges();
       writeOrder(form);
       harness.detectChanges();
       const landed = firstValueFrom(
@@ -292,6 +326,8 @@ describe('new order form', () => {
   it('duplicate SKUs including different case block submit with a message', () => {
     fixture = TestBed.createComponent(OrderForm);
     fixture.detectChanges();
+    flushOrderCatalog();
+    fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     writeOrder(fixture.componentInstance);
     setInput(root, 'line-0-sku', 'widget');
@@ -311,9 +347,145 @@ describe('new order form', () => {
     expect(root.textContent).toContain('Each line needs a different SKU.');
   });
 
+  it('picking an existing customer keeps the catalog id on the form', () => {
+    localStorage.setItem(STAFF_KEY, 's1');
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([
+      {
+        ...sampleOrder(),
+        customer: { id: 'legacy-42', name: 'Legacy Co', email: 'legacy@example.com' },
+      },
+    ]);
+    fixture.detectChanges();
+    typed.pickCustomer({
+      id: 'legacy-42',
+      name: 'Legacy Co',
+      email: 'legacy@example.com',
+    });
+    fixture.detectChanges();
+    const idInput = fixture.nativeElement.querySelector('#customer-id');
+    expect(idInput).toBeNull();
+    expect(typed.form.controls.customer.controls.id.value).toBe('legacy-42');
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(true);
+  });
+
+  it('add-new-customer reveals editable fields with a generated id', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    fixture.detectChanges();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const id = typed.form.controls.customer.controls.id.value;
+    expect(id).toMatch(/^CUST-[A-Z0-9]{8}$/);
+    expect(fixture.nativeElement.querySelector('#customer-id')).not.toBeNull();
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(false);
+  });
+
+  it('shows the change comment only when customer and external ref match an existing order', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([sampleOrder()]);
+    typed.startNewCustomer();
+    typed.form.controls.customer.setValue({
+      id: 'c1',
+      name: 'Ada',
+      email: 'ada@example.com',
+    });
+    typed.form.controls.externalRef.setValue('PO-1');
+    fixture.detectChanges();
+    expect(root.querySelector('#changeComment')).not.toBeNull();
+    typed.form.controls.externalRef.setValue('PO-other');
+    fixture.detectChanges();
+    expect(root.querySelector('#changeComment')).toBeNull();
+  });
+
+  it('offers to reuse an existing customer when a new email matches case-insensitively', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([
+      {
+        ...sampleOrder(),
+        customer: { id: 'seen-1', name: 'Seen', email: 'seen@example.com' },
+      },
+    ]);
+    fixture.detectChanges();
+    typed.startNewCustomer();
+    typed.form.controls.customer.controls.email.setValue('SEEN@example.com');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Seen');
+    expect(fixture.nativeElement.textContent).toContain('seen-1');
+    typed.useEmailReuse();
+    fixture.detectChanges();
+    expect(typed.form.controls.customer.controls.id.value).toBe('seen-1');
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(true);
+  });
+
+  it('choosing a line suggestion fills sku, name and unit price', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([
+      {
+        ...sampleOrder(),
+        lines: [{ sku: 'SH-40-GRN', name: 'Green shirt', quantity: 1, unitPrice: 19.5, lineTotal: 19.5 }],
+      },
+    ]);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const sku = root.querySelector('#line-0-sku');
+    if (!(sku instanceof HTMLInputElement)) {
+      throw new Error('missing sku input');
+    }
+    sku.value = 'sh';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    const option = root.querySelector('.suggest-list li');
+    if (!(option instanceof HTMLLIElement)) {
+      throw new Error('missing suggestion');
+    }
+    option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    fixture.detectChanges();
+    const line = typed.form.controls.lines.at(0).controls;
+    expect(line.sku).toEqual(expect.objectContaining({ value: 'SH-40-GRN' }));
+    expect(line.name).toEqual(expect.objectContaining({ value: 'Green shirt' }));
+    expect(line.unitPrice).toEqual(expect.objectContaining({ value: 19.5 }));
+    vi.useRealTimers();
+  });
+
+  it('remove line drops a row from the form', () => {
+    const root = createForm();
+    writeOrder(fixture.componentInstance);
+    const addLine = [...root.querySelectorAll('button.btn')].find((button) =>
+      button.textContent?.includes('Add line'),
+    );
+    if (!(addLine instanceof HTMLButtonElement)) {
+      throw new Error('missing Add line button');
+    }
+    addLine.click();
+    fixture.detectChanges();
+    expect(asHarness(fixture.componentInstance).lines.length).toBe(2);
+    const remove = root.querySelector('.line-card .btn-icon');
+    if (!(remove instanceof HTMLButtonElement)) {
+      throw new Error('missing remove button');
+    }
+    remove.click();
+    fixture.detectChanges();
+    expect(asHarness(fixture.componentInstance).lines.length).toBe(1);
+  });
+
   it('with no rep selected, submit is blocked and asks for a sales rep', () => {
     localStorage.removeItem(STAFF_KEY);
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
     fixture.detectChanges();
     writeOrder(fixture.componentInstance);
     submit(fixture.nativeElement as HTMLElement);
