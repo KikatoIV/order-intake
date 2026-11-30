@@ -1,0 +1,302 @@
+<div class="page-head">
+  <h1>New order</h1>
+  <p class="lede">
+    The same details return the existing order. A different submission while it is still pending is
+    applied if you created it, or sent to the owner for review.
+  </p>
+</div>
+
+@if (reviewNotice(); as notice) {
+  <div class="banner banner-info" role="status" tabindex="-1" #reviewAlert>
+    <p>{{ notice.message }}</p>
+    <a [routerLink]="['/orders', notice.orderId]">Open the order</a>
+  </div>
+}
+
+@if (formError(); as message) {
+  <div class="banner banner-error" role="alert" tabindex="-1" #formAlert>
+    <p>{{ message }}</p>
+    @if (unmatched().length > 0) {
+      <ul>
+        @for (item of unmatched(); track $index) {
+          <li>{{ item }}</li>
+        }
+      </ul>
+    }
+    @if (existingOrderId(); as existingId) {
+      <a [routerLink]="['/orders', existingId]">Open the existing order</a>
+    }
+  </div>
+}
+
+<form class="panel form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <div class="field" [class.field-invalid]="invalid('externalRef')">
+    <label for="externalRef">External ref</label>
+    <input
+      id="externalRef"
+      type="text"
+      name="externalRef"
+      formControlName="externalRef"
+      required
+      maxlength="64"
+      autocomplete="off"
+      [attr.aria-invalid]="invalid('externalRef') ? true : null"
+      [attr.aria-describedby]="describedBy('externalRef', 'externalRef-hint', 'externalRef-error')"
+    />
+    <p class="hint" id="externalRef-hint">Unique for this customer. 64 characters max.</p>
+    @if (invalid('externalRef')) {
+      <p class="field-error" id="externalRef-error">{{ errorText('externalRef') }}</p>
+    }
+  </div>
+
+  <fieldset>
+    <legend>Customer</legend>
+    <div class="stack" formGroupName="customer">
+      <div class="field" [class.field-invalid]="invalid('customer.id')">
+        <label for="customer-id">Customer id</label>
+        <input
+          id="customer-id"
+          type="text"
+          name="customerId"
+          formControlName="id"
+          required
+          maxlength="64"
+          autocomplete="off"
+          [attr.aria-invalid]="invalid('customer.id') ? true : null"
+          [attr.aria-describedby]="
+            describedBy('customer.id', 'customer-id-hint', 'customer-id-error')
+          "
+        />
+        <p class="hint" id="customer-id-hint">
+          The id you already use for this customer. 64 characters max.
+        </p>
+        @if (invalid('customer.id')) {
+          <p class="field-error" id="customer-id-error">{{ errorText('customer.id') }}</p>
+        }
+      </div>
+
+      <div class="field" [class.field-invalid]="invalid('customer.name')">
+        <label for="customer-name">Name</label>
+        <input
+          id="customer-name"
+          type="text"
+          name="customerName"
+          formControlName="name"
+          required
+          maxlength="200"
+          autocomplete="name"
+          [attr.aria-invalid]="invalid('customer.name') ? true : null"
+          [attr.aria-describedby]="
+            describedBy('customer.name', 'customer-name-hint', 'customer-name-error')
+          "
+        />
+        <p class="hint" id="customer-name-hint">200 characters max.</p>
+        @if (invalid('customer.name')) {
+          <p class="field-error" id="customer-name-error">{{ errorText('customer.name') }}</p>
+        }
+      </div>
+
+      <div class="field" [class.field-invalid]="invalid('customer.email')">
+        <label for="customer-email">Email</label>
+        <input
+          id="customer-email"
+          type="email"
+          name="customerEmail"
+          formControlName="email"
+          required
+          autocomplete="email"
+          [attr.aria-invalid]="invalid('customer.email') ? true : null"
+          [attr.aria-describedby]="invalid('customer.email') ? 'customer-email-error' : null"
+        />
+        @if (invalid('customer.email')) {
+          <p class="field-error" id="customer-email-error">{{ errorText('customer.email') }}</p>
+        }
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="field field-narrow" [class.field-invalid]="invalid('currency')">
+    <label for="currency">Currency</label>
+    <input
+      id="currency"
+      type="text"
+      name="currency"
+      formControlName="currency"
+      required
+      maxlength="3"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="GBP"
+      (input)="onCurrencyInput($event)"
+      [attr.aria-invalid]="invalid('currency') ? true : null"
+      [attr.aria-describedby]="describedBy('currency', 'currency-hint', 'currency-error')"
+    />
+    <p class="hint" id="currency-hint">Three uppercase letters, such as GBP.</p>
+    @if (invalid('currency')) {
+      <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
+    }
+  </div>
+
+  <fieldset [attr.aria-describedby]="linesError() ? 'lines-error' : null">
+    <legend>Lines</legend>
+    @if (linesError(); as linesMessage) {
+      <p class="field-error" id="lines-error">{{ linesMessage }}</p>
+    }
+    <div formArrayName="lines">
+      @for (line of lines.controls; track lineKey(line); let i = $index) {
+        <div class="line" [formGroupName]="i">
+          <div class="field" [class.field-invalid]="lineError(i, 'sku')">
+            <label [attr.for]="'line-' + i + '-sku'">SKU</label>
+            <input
+              [id]="'line-' + i + '-sku'"
+              type="text"
+              formControlName="sku"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              [attr.aria-invalid]="lineError(i, 'sku') ? true : null"
+              [attr.aria-describedby]="lineError(i, 'sku') ? 'line-' + i + '-sku-error' : null"
+            />
+            @if (lineError(i, 'sku'); as skuError) {
+              <p class="field-error" [id]="'line-' + i + '-sku-error'">{{ skuError }}</p>
+            }
+          </div>
+
+          <div class="field" [class.field-invalid]="lineError(i, 'name')">
+            <label [attr.for]="'line-' + i + '-name'">Name</label>
+            <input
+              [id]="'line-' + i + '-name'"
+              type="text"
+              formControlName="name"
+              required
+              autocomplete="off"
+              [attr.aria-invalid]="lineError(i, 'name') ? true : null"
+              [attr.aria-describedby]="lineError(i, 'name') ? 'line-' + i + '-name-error' : null"
+            />
+            @if (lineError(i, 'name'); as nameError) {
+              <p class="field-error" [id]="'line-' + i + '-name-error'">{{ nameError }}</p>
+            }
+          </div>
+
+          <div class="field" [class.field-invalid]="lineError(i, 'quantity')">
+            <label [attr.for]="'line-' + i + '-qty'">Quantity</label>
+            <input
+              [id]="'line-' + i + '-qty'"
+              type="number"
+              formControlName="quantity"
+              required
+              min="1"
+              step="1"
+              inputmode="numeric"
+              [attr.aria-invalid]="lineError(i, 'quantity') ? true : null"
+              [attr.aria-describedby]="lineError(i, 'quantity') ? 'line-' + i + '-qty-error' : null"
+            />
+            @if (lineError(i, 'quantity'); as quantityError) {
+              <p class="field-error" [id]="'line-' + i + '-qty-error'">{{ quantityError }}</p>
+            }
+          </div>
+
+          <div class="field" [class.field-invalid]="lineError(i, 'unitPrice')">
+            <label [attr.for]="'line-' + i + '-price'">Unit price</label>
+            <input
+              [id]="'line-' + i + '-price'"
+              type="number"
+              formControlName="unitPrice"
+              required
+              min="0"
+              step="0.01"
+              inputmode="decimal"
+              [attr.aria-invalid]="lineError(i, 'unitPrice') ? true : null"
+              [attr.aria-describedby]="
+                lineError(i, 'unitPrice') ? 'line-' + i + '-price-error' : null
+              "
+            />
+            @if (lineError(i, 'unitPrice'); as priceError) {
+              <p class="field-error" [id]="'line-' + i + '-price-error'">{{ priceError }}</p>
+            }
+          </div>
+
+          <p class="line-total">
+            <span class="label">Line total</span>
+            <span class="num">{{ lineTotalText(i) }}</span>
+          </p>
+
+          <div class="line-action">
+            <span class="label" aria-hidden="true">&nbsp;</span>
+            <button
+              type="button"
+              class="btn"
+              [attr.aria-label]="'Remove line ' + (i + 1)"
+              (click)="removeLine(i)"
+            >
+              Remove
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+    <button type="button" class="btn" (click)="addLine()">Add line</button>
+  </fieldset>
+
+  <div class="field" [class.field-invalid]="invalid('notes')">
+    <label for="notes">Notes <span class="muted">(optional)</span></label>
+    <textarea
+      id="notes"
+      name="notes"
+      formControlName="notes"
+      rows="4"
+      maxlength="1000"
+      [attr.aria-invalid]="invalid('notes') ? true : null"
+      [attr.aria-describedby]="describedBy('notes', 'notes-hint', 'notes-error')"
+    ></textarea>
+    <p class="hint" id="notes-hint">1000 characters max.</p>
+    @if (invalid('notes')) {
+      <p class="field-error" id="notes-error">{{ errorText('notes') }}</p>
+    }
+  </div>
+
+  <div class="field" [class.field-invalid]="invalid('changeComment')">
+    <label for="changeComment">Comment <span class="muted">(optional)</span></label>
+    <textarea
+      id="changeComment"
+      name="changeComment"
+      formControlName="changeComment"
+      rows="3"
+      maxlength="1000"
+      [attr.aria-invalid]="invalid('changeComment') ? true : null"
+      [attr.aria-describedby]="
+        describedBy('changeComment', 'changeComment-hint', 'changeComment-error')
+      "
+    ></textarea>
+    <p class="hint" id="changeComment-hint">
+      If this order already exists, this note goes to the owner with your changes. 1000 characters
+      max.
+    </p>
+    @if (invalid('changeComment')) {
+      <p class="field-error" id="changeComment-error">{{ errorText('changeComment') }}</p>
+    }
+  </div>
+
+  <div class="form-footer">
+    <div class="preview" aria-live="polite">
+      <div>
+        <span>Subtotal</span>
+        <strong class="num">{{
+          formatMoney(preview().subtotal, form.controls.currency.value)
+        }}</strong>
+      </div>
+      <div class="grand">
+        <span>Total</span>
+        <strong class="num">{{
+          formatMoney(preview().total, form.controls.currency.value)
+        }}</strong>
+      </div>
+      <p class="hint">
+        Preview only. Total equals subtotal. The server total is the source of truth.
+      </p>
+    </div>
+    <button type="submit" class="btn btn-primary" [disabled]="submitting()">
+      {{ submitting() ? 'Saving…' : 'Create order' }}
+    </button>
+  </div>
+</form>
