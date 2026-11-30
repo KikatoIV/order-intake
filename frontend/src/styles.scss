@@ -103,12 +103,11 @@ a:hover {
 }
 
 .shell--fab #content {
-  padding-bottom: 2.5rem;
+  padding-bottom: calc(2.5rem + $space-4);
+}
 
-  > * {
-    margin-bottom: $space-4;
-    min-height: 0;
-  }
+.shell--fab .orders-card {
+  margin-bottom: $space-4;
 }
 
 #content {
