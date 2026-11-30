@@ -1,0 +1,180 @@
+<p class="back">
+  <a routerLink="/orders">All orders</a>
+</p>
+
+@if (loading()) {
+  <p class="status" role="status">Loading order…</p>
+} @else if (error(); as problem) {
+  <div class="banner banner-error" role="alert">
+    <p>{{ message(problem) }}</p>
+    @if (problem.status !== 404) {
+      <button type="button" class="btn" (click)="reload()">Try again</button>
+    }
+  </div>
+} @else if (order(); as current) {
+  @if (notice(); as text) {
+    <p class="banner banner-info" role="status">{{ text }}</p>
+  }
+
+  <div class="page-head">
+    <div class="title-row">
+      <h1 class="ref">{{ current.externalRef }}</h1>
+      <span class="badge badge-{{ statusClass(current.status) }}">{{ current.status }}</span>
+    </div>
+    <p class="muted mono">{{ current.id }}</p>
+    @if ((current.pendingUpdateRequestCount ?? 0) > 0) {
+      <p>
+        {{ current.pendingUpdateRequestCount }}
+        {{ current.pendingUpdateRequestCount === 1 ? 'update' : 'updates' }} waiting for review.
+        @if (staff.staffId() === current.createdBy?.id) {
+          <a routerLink="/inbox">Open inbox</a>
+        }
+      </p>
+    }
+  </div>
+
+  <div class="actions" role="group" aria-label="Change status">
+    @for (status of current.allowedTransitions ?? []; track status) {
+      <button
+        type="button"
+        class="btn"
+        [class.btn-danger]="status === 'Cancelled'"
+        [class.btn-primary]="status !== 'Cancelled'"
+        [disabled]="updating() || !staff.staffId()"
+        (click)="changeStatus(status)"
+      >
+        {{ actionLabel(status) }}
+      </button>
+    }
+    @if ((current.allowedTransitions ?? []).length === 0) {
+      <p class="muted">No further status changes.</p>
+    }
+  </div>
+  @if (!staff.staffId()) {
+    <p class="hint">Select a sales rep to change status or add a comment.</p>
+  }
+
+  @if (statusError(); as statusMessage) {
+    <div class="banner banner-error" role="alert">
+      <p>{{ statusMessage }}</p>
+    </div>
+  }
+
+  <section class="panel section">
+    <h2>Customer</h2>
+    <dl class="meta">
+      <dt>Name</dt>
+      <dd>{{ current.customer.name }}</dd>
+      <dt>Email</dt>
+      <dd>{{ current.customer.email }}</dd>
+      <dt>Customer id</dt>
+      <dd class="mono">{{ current.customer.id }}</dd>
+      <dt>Created by</dt>
+      <dd>{{ current.createdBy?.name }}</dd>
+      <dt>Currency</dt>
+      <dd>{{ current.currency }}</dd>
+      <dt>Created</dt>
+      <dd>{{ current.createdAt | date: 'd MMM yyyy, HH:mm:ss' }}</dd>
+      <dt>Updated</dt>
+      <dd>{{ current.updatedAt | date: 'd MMM yyyy, HH:mm:ss' }}</dd>
+    </dl>
+  </section>
+
+  <section class="panel section">
+    <h2>Notes</h2>
+    <p class="notes">{{ notesText(current.notes) }}</p>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <h2>Lines</h2>
+    </div>
+    @if (current.lines.length === 0) {
+      <p class="empty-inline">No lines on this order.</p>
+    } @else {
+      <table class="data-table">
+        <caption class="visually-hidden">
+          Order lines
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">SKU</th>
+            <th scope="col">Name</th>
+            <th scope="col" class="num">Quantity</th>
+            <th scope="col" class="num">Unit price</th>
+            <th scope="col" class="num">Line total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of current.lines; track $index) {
+            <tr>
+              <td class="mono" data-label="SKU">{{ line.sku }}</td>
+              <td data-label="Name">{{ line.name }}</td>
+              <td class="num" data-label="Quantity">{{ line.quantity }}</td>
+              <td class="num" data-label="Unit price">
+                {{ formatMoney(line.unitPrice, current.currency) }}
+              </td>
+              <td class="num" data-label="Line total">
+                {{ formatMoney(line.lineTotal, current.currency) }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+    <div class="totals">
+      <div>
+        <span>Subtotal</span>
+        <span class="num">{{ formatMoney(current.subtotal, current.currency) }}</span>
+      </div>
+      <div class="grand">
+        <span>Total</span>
+        <span class="num">{{ formatMoney(current.total, current.currency) }}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel section">
+    <h2>Comments</h2>
+    @if (commentsError(); as commentProblem) {
+      <div class="banner banner-error" role="alert">
+        <p>{{ commentProblem }}</p>
+      </div>
+    }
+    @if (comments().length === 0 && !commentsError()) {
+      <p class="muted">No comments yet.</p>
+    }
+    <ol class="thread">
+      @for (comment of comments(); track comment.id) {
+        <li class="comment">
+          <p class="comment-meta">
+            <strong>{{ comment.author.name }}</strong>
+            · {{ comment.createdAt | date: 'd MMM yyyy, HH:mm' }}
+          </p>
+          <p class="notes">{{ comment.body }}</p>
+        </li>
+      }
+    </ol>
+    <form class="comment-form" (submit)="addComment($event)">
+      <div class="field">
+        <label for="new-comment">Add a comment</label>
+        <textarea
+          id="new-comment"
+          rows="3"
+          maxlength="2000"
+          [value]="commentDraft()"
+          (input)="onCommentInput($event)"
+          [attr.aria-invalid]="commentsError() ? true : null"
+        ></textarea>
+        <p class="hint">2000 characters max.</p>
+      </div>
+      <button
+        type="submit"
+        class="btn btn-primary"
+        [disabled]="postingComment() || !staff.staffId()"
+      >
+        {{ postingComment() ? 'Posting…' : 'Add comment' }}
+      </button>
+    </form>
+  </section>
+}

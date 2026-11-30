@@ -1,0 +1,145 @@
+<div class="page-head">
+  <h1>Inbox</h1>
+  <p class="lede">
+    Pending changes on orders you created. Compare the lines, then accept or reject.
+  </p>
+</div>
+
+@if (!staff.staffId()) {
+  <p class="banner banner-info" role="status">Select a sales rep to see your inbox.</p>
+} @else if (inbox.loading() && inbox.items().length === 0) {
+  <p class="status" role="status">Loading inbox…</p>
+} @else {
+  @if (inbox.error(); as problem) {
+    <div class="banner banner-error" role="alert">
+      <p>{{ message(problem) }}</p>
+      <button type="button" class="btn" (click)="inbox.refresh()">Try again</button>
+    </div>
+  }
+
+  @if (inbox.items().length === 0 && !inbox.error()) {
+    <div class="empty panel">
+      <p>No updates waiting for your review.</p>
+    </div>
+  }
+
+  <div class="stack">
+    @for (item of inbox.items(); track item.id) {
+      <article class="panel section">
+        <div class="title-row">
+          <h2>
+            <a [routerLink]="['/orders', item.orderId]">{{ item.externalRef }}</a>
+          </h2>
+          <span class="muted">{{ item.createdAt | date: 'd MMM yyyy, HH:mm' }}</span>
+        </div>
+        <p>
+          From <strong>{{ item.requester.name }}</strong>
+        </p>
+        @if (item.comment) {
+          <p class="notes">{{ item.comment }}</p>
+        }
+
+        <div class="compare">
+          <section>
+            <h3>Current · {{ item.current.currency }}</h3>
+            <ng-container
+              [ngTemplateOutlet]="linesTable"
+              [ngTemplateOutletContext]="{ side: item.current, caption: 'Current lines' }"
+            />
+          </section>
+          <section>
+            <h3>Proposed · {{ item.proposed.currency }}</h3>
+            <ng-container
+              [ngTemplateOutlet]="linesTable"
+              [ngTemplateOutletContext]="{ side: item.proposed, caption: 'Proposed lines' }"
+            />
+          </section>
+        </div>
+
+        @if (itemErrors()[item.id]; as itemError) {
+          <div class="banner banner-error" role="alert">
+            <p>{{ itemError }}</p>
+          </div>
+        }
+
+        <div class="field">
+          <label [attr.for]="'decision-' + item.id"
+            >Decision comment <span class="muted">(optional)</span></label
+          >
+          <textarea
+            [id]="'decision-' + item.id"
+            rows="2"
+            [value]="comments()[item.id] ?? ''"
+            (input)="onComment(item.id, $event)"
+          ></textarea>
+        </div>
+        <div class="actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="decidingId() === item.id"
+            (click)="decide(item.id, 'accept')"
+          >
+            Accept
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            [disabled]="decidingId() === item.id"
+            (click)="decide(item.id, 'reject')"
+          >
+            Reject
+          </button>
+        </div>
+      </article>
+    }
+  </div>
+}
+
+<ng-template #linesTable let-side="side" let-caption="caption">
+  <table class="data-table">
+    <caption class="visually-hidden">
+      {{
+        caption
+      }}
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col">SKU</th>
+        <th scope="col">Name</th>
+        <th scope="col" class="num">Qty</th>
+        <th scope="col" class="num">Unit price</th>
+        <th scope="col" class="num">Line total</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (line of side.lines; track $index) {
+        <tr>
+          <td class="mono" data-label="SKU">{{ line.sku }}</td>
+          <td data-label="Name">{{ line.name }}</td>
+          <td class="num" data-label="Qty">{{ line.quantity }}</td>
+          <td class="num" data-label="Unit price">
+            {{ formatMoney(line.unitPrice, side.currency) }}
+          </td>
+          <td class="num" data-label="Line total">
+            {{ formatMoney(lineAmount(line), side.currency) }}
+          </td>
+        </tr>
+      } @empty {
+        <tr>
+          <td colspan="5">No lines.</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+  <div class="totals">
+    <div>
+      <span>Subtotal</span>
+      <span class="num">{{ formatMoney(sideTotals(side).subtotal, side.currency) }}</span>
+    </div>
+    <div class="grand">
+      <span>Total</span>
+      <span class="num">{{ formatMoney(sideTotals(side).total, side.currency) }}</span>
+    </div>
+  </div>
+</ng-template>
