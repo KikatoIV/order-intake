@@ -54,17 +54,21 @@ async function prepContext(browser, width) {
 
 async function shot(page, name, width, ready) {
   await ready(page);
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(300);
   const file = path.join(ARTIFACTS, `f-${name}-${width}.png`);
   await page.screenshot({ path: file, fullPage: true });
   console.log('wrote', file);
 }
 
+async function suggestOnly(page, name, width, run) {
+  const context = await page.context();
+  const fresh = await context.newPage();
+  await shot(fresh, name, width, run);
+  await fresh.close();
+}
+
 async function main() {
   await mkdir(ARTIFACTS, { recursive: true });
-  await seedOrders().catch(() => {
-    console.warn('seed skipped; is the API running?');
-  });
 
   const browser = await chromium.launch();
   for (const width of [1440, 375]) {
@@ -76,10 +80,18 @@ async function main() {
       await p.waitForSelector('#customer-search');
     });
 
-    await shot(page, 'customer-suggest', width, async (p) => {
+    await suggestOnly(page, 'customer-suggest', width, async (p) => {
       await p.goto(`${BASE}/orders/new`);
-      await p.fill('#customer-search', 'ada');
-      await p.waitForTimeout(300);
+      await p.fill('#customer-search', 'northwind');
+      await p.waitForTimeout(350);
+      await p.waitForSelector('.suggest-list li');
+    });
+
+    await suggestOnly(page, 'sku-suggest', width, async (p) => {
+      await p.goto(`${BASE}/orders/new`);
+      await p.fill('#line-0-sku', 'TSH-M');
+      await p.waitForTimeout(350);
+      await p.waitForSelector('.suggest-list li');
     });
 
     await shot(page, 'customer-addnew', width, async (p) => {
@@ -88,17 +100,22 @@ async function main() {
       await p.waitForSelector('#customer-id');
     });
 
+    await context.close();
+  }
+
+  await seedOrders().catch(() => {
+    console.warn('seed skipped; is the API running?');
+  });
+
+  for (const width of [1440, 375]) {
+    const context = await prepContext(browser, width);
+    const page = await context.newPage();
+
     await shot(page, 'email-match', width, async (p) => {
       await p.goto(`${BASE}/orders/new`);
       await p.getByRole('button', { name: 'Add new customer' }).click();
       await p.fill('#customer-email', 'ada.north@example.com');
       await p.waitForSelector('#customer-email-reuse');
-    });
-
-    await shot(page, 'sku-suggest', width, async (p) => {
-      await p.goto(`${BASE}/orders/new`);
-      await p.fill('#line-0-sku', 'sh');
-      await p.waitForTimeout(300);
     });
 
     await shot(page, 'lines', width, async (p) => {
@@ -126,6 +143,7 @@ async function main() {
 
     await context.close();
   }
+
   await browser.close();
 }
 

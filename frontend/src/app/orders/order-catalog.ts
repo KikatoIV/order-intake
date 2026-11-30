@@ -1,4 +1,5 @@
 import { Order } from '../models/order';
+import { DEMO_CUSTOMERS, DEMO_LINES } from './demo-catalogue';
 
 export interface CatalogCustomer {
   id: string;
@@ -74,4 +75,49 @@ export function findCustomerByEmail(
     return undefined;
   }
   return customers.find((c) => c.email.trim().toLowerCase() === target);
+}
+
+export function mergeCustomers(
+  demo: readonly CatalogCustomer[],
+  fromOrders: readonly CatalogCustomer[],
+): CatalogCustomer[] {
+  const map = new Map<string, CatalogCustomer>();
+  for (const customer of demo) {
+    const key = customer.id.trim();
+    if (key) {
+      map.set(key, customer);
+    }
+  }
+  for (const customer of fromOrders) {
+    const key = customer.id.trim();
+    if (key) {
+      map.set(key, customer);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function mergeLines(demo: readonly CatalogLine[], fromOrders: readonly CatalogLine[]): CatalogLine[] {
+  const map = new Map<string, CatalogLine>();
+  for (const line of demo) {
+    const key = line.sku.trim().toUpperCase();
+    if (key) {
+      map.set(key, line);
+    }
+  }
+  for (const line of fromOrders) {
+    const key = line.sku.trim().toUpperCase();
+    if (key) {
+      map.set(key, line);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.sku.localeCompare(b.sku));
+}
+
+export function customerSuggestionCatalog(orders: readonly Order[]): CatalogCustomer[] {
+  return mergeCustomers(DEMO_CUSTOMERS, distinctCustomers(orders));
+}
+
+export function lineSuggestionCatalog(orders: readonly Order[]): CatalogLine[] {
+  return mergeLines(DEMO_LINES, distinctLines(orders));
 }

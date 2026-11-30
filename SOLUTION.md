@@ -98,11 +98,11 @@ New customer ids on the redesigned form are **minted in the browser** (`CUST-` p
 
 External refs are unique **per customer** (like PO numbers), so the same ref under a different customer is a new order by design. The same ref with a **different payload** while the order is still Pending becomes an update request (or an owner auto-apply), not a Stripe-style idempotency-key `422`. Reps fix POs by resubmitting. Once the order has left Pending, a different payload returns **`409 Conflict`** with `existingOrderId` and does not edit the order (covered by `SubmitOutcomeHttpTests`).
 
-Form **suggestions** (customers and SKU/name/price) are derived from **distinct values already on orders** (`GET /api/orders`, client-side). The brief has no catalogue; production would add customer and product endpoints.
+Form **suggestions** merge a static **demo seed catalogue** (`demo-catalogue.ts`: five customers and ten SKUs for local demos) with distinct values from existing orders (`GET /api/orders`, client-side), deduped by customer id or SKU (order snapshots win on clash). Production would replace the demo file with customer and product endpoints.
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus **49 Angular unit tests** below.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus **52 Angular unit tests** below.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.

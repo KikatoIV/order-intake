@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { filter, firstValueFrom } from 'rxjs';
 import { Order } from '../models/order';
 import { staffIdInterceptor } from '../staff/staff-interceptor';
+import { DEMO_CUSTOMERS } from './demo-catalogue';
 import { OrderDetail } from './order-detail';
 import { OrderForm } from './order-form';
 
@@ -409,34 +410,37 @@ describe('new order form', () => {
     fixture.detectChanges();
     TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
     const typed = asHarness(fixture.componentInstance);
-    typed.orders.set([
-      {
-        ...sampleOrder(),
-        customer: { id: 'seen-1', name: 'Seen', email: 'seen@example.com' },
-      },
-    ]);
     fixture.detectChanges();
     typed.startNewCustomer();
-    typed.form.controls.customer.controls.email.setValue('SEEN@example.com');
+    typed.form.controls.customer.controls.email.setValue('ORDERS@northwind-traders.example');
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Seen');
-    expect(fixture.nativeElement.textContent).toContain('seen-1');
+    expect(fixture.nativeElement.textContent).toContain('Northwind Traders');
+    expect(fixture.nativeElement.textContent).toContain('CUST-NW-001');
     typed.useEmailReuse();
     fixture.detectChanges();
-    expect(typed.form.controls.customer.controls.id.value).toBe('seen-1');
+    expect(typed.form.controls.customer.controls.id.value).toBe('CUST-NW-001');
     expect(typed.form.controls.customer.controls.id.disabled).toBe(true);
+  });
+
+  it('demo catalogue customers appear in search when the orders list is empty', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const search = root.querySelector('#customer-search');
+    if (!(search instanceof HTMLInputElement)) {
+      throw new Error('missing customer search');
+    }
+    search.value = 'northwind';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    expect(root.textContent).toContain(DEMO_CUSTOMERS[0].name);
+    vi.useRealTimers();
   });
 
   it('choosing a line suggestion fills sku, name and unit price', async () => {
     vi.useFakeTimers();
     const root = createForm();
     const typed = asHarness(fixture.componentInstance);
-    typed.orders.set([
-      {
-        ...sampleOrder(),
-        lines: [{ sku: 'SH-40-GRN', name: 'Green shirt', quantity: 1, unitPrice: 19.5, lineTotal: 19.5 }],
-      },
-    ]);
     typed.startNewCustomer();
     fixture.detectChanges();
     const sku = root.querySelector('#line-0-sku');
@@ -455,8 +459,8 @@ describe('new order form', () => {
     fixture.detectChanges();
     const line = typed.form.controls.lines.at(0).controls;
     expect(line.sku).toEqual(expect.objectContaining({ value: 'SH-40-GRN' }));
-    expect(line.name).toEqual(expect.objectContaining({ value: 'Green shirt' }));
-    expect(line.unitPrice).toEqual(expect.objectContaining({ value: 19.5 }));
+    expect(line.name).toEqual(expect.objectContaining({ value: 'Green shirt size 40' }));
+    expect(line.unitPrice).toEqual(expect.objectContaining({ value: 24.5 }));
     vi.useRealTimers();
   });
 

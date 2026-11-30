@@ -22,10 +22,10 @@ import { formatMoney, hasAtMostTwoDecimalPlaces, previewTotals } from './money';
 import {
   CatalogCustomer,
   CatalogLine,
-  distinctCustomers,
-  distinctLines,
+  customerSuggestionCatalog,
   findCustomerByEmail,
   findOrderByCustomerAndRef,
+  lineSuggestionCatalog,
 } from './order-catalog';
 import { fuzzyTopN } from './fuzzy-match';
 
@@ -114,8 +114,8 @@ export class OrderForm implements OnDestroy {
     duplicateSkuFlags(this.draft().lines.map((line) => line.sku)),
   );
 
-  protected readonly catalogCustomers = computed(() => distinctCustomers(this.orders()));
-  protected readonly catalogLines = computed(() => distinctLines(this.orders()));
+  protected readonly catalogCustomers = computed(() => customerSuggestionCatalog(this.orders()));
+  protected readonly catalogLines = computed(() => lineSuggestionCatalog(this.orders()));
 
   protected readonly showChangeComment = computed(() => {
     const draft = this.draft();
