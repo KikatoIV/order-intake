@@ -143,7 +143,9 @@ public sealed class OrderService
             }
         }
 
-        return await ResolveExistingAsync(existing, prepared, staff, comment, now, cancellationToken);
+        throw new UpdateConflictException(
+            $"Order {existing.ExternalRef} could not be saved after repeated concurrent updates.",
+            existing.Id);
     }
 
     private async Task<SubmitOrderResult> ResolveExistingAsync(

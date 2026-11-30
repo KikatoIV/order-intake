@@ -83,18 +83,81 @@ describe('inbox', () => {
     http.expectOne('/api/update-requests/req-2/reject');
   });
 
-  it('a notes-only inbox change shows both sides', () => {
+  it('a notes-only inbox change shows markers, customer and both note texts', () => {
     localStorage.setItem('order-intake.staff-id', 's1');
     const fixture = TestBed.createComponent(InboxPage);
     fixture.detectChanges();
     const http = TestBed.inject(HttpTestingController);
-    http.expectOne('/api/inbox').flush([item('req-1', 'PO-NOTES')]);
+    http.expectOne('/api/inbox').flush([
+      item('req-1', 'PO-NOTES', {
+        proposed: {
+          customer: { id: 'c1', email: 'a@example.com', name: 'Acme Retail' },
+          currency: 'GBP',
+          notes: 'Proposed',
+          lines: [{ sku: 'SKU-1', name: 'Widget', quantity: 1, unitPrice: 5, lineTotal: 5 }],
+        },
+      }),
+    ]);
     fixture.detectChanges();
 
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const root = fixture.nativeElement as HTMLElement;
+    const text = root.textContent ?? '';
     expect(text).toContain('Original');
     expect(text).toContain('Proposed');
+    expect(text).toContain('Acme');
+    expect(text).toContain('Acme Retail');
+    expect(root.querySelectorAll('.changed').length).toBeGreaterThanOrEqual(2);
     expect(text).toContain('Lines unchanged');
+  });
+
+  it('a customer-only change shows customer markers and lines unchanged', () => {
+    localStorage.setItem('order-intake.staff-id', 's1');
+    const fixture = TestBed.createComponent(InboxPage);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/inbox').flush([
+      item('req-1', 'PO-CUSTOMER', {
+        current: {
+          customer: { id: 'c1', email: 'old@example.com', name: 'Acme' },
+          currency: 'GBP',
+          notes: null,
+          lines: [{ sku: 'SKU-1', name: 'Widget', quantity: 1, unitPrice: 5, lineTotal: 5 }],
+        },
+        proposed: {
+          customer: { id: 'c1', email: 'new@example.com', name: 'Acme Revised' },
+          currency: 'GBP',
+          notes: null,
+          lines: [{ sku: 'SKU-1', name: 'Widget', quantity: 1, unitPrice: 5, lineTotal: 5 }],
+        },
+      }),
+    ]);
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent ?? '';
+    expect(text).toContain('Acme Revised');
+    expect(text).toContain('new@example.com');
+    expect(text).toContain('Changed');
+    expect(text).toContain('Lines unchanged');
+  });
+
+  it('when lines differ, lines unchanged is not shown', () => {
+    localStorage.setItem('order-intake.staff-id', 's1');
+    const fixture = TestBed.createComponent(InboxPage);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/inbox').flush([
+      item('req-1', 'PO-LINES', {
+        proposed: {
+          customer: { id: 'c1', email: 'a@example.com', name: 'Acme' },
+          currency: 'GBP',
+          notes: 'Original',
+          lines: [{ sku: 'SKU-1', name: 'Widget', quantity: 2, unitPrice: 5, lineTotal: 10 }],
+        },
+      }),
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Lines unchanged');
   });
 
   it('a failed accept keeps the item, shows the server error, and sends the decision comment', () => {

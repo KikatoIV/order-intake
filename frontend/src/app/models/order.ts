@@ -72,9 +72,6 @@ export interface OrderSnapshot {
   total?: number;
 }
 
-/** @deprecated Use OrderSnapshot — kept as alias during inbox API rename. */
-export type MoneySide = OrderSnapshot;
-
 export interface UpdateRequest {
   id: string;
   orderId?: string;

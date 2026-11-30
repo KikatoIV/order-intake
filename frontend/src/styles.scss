@@ -117,7 +117,7 @@ a:hover {
 .rep label {
   color: $color-muted;
   font-size: $text-xs;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .rep select,
@@ -302,7 +302,7 @@ fieldset > .btn {
   color: $color-ink;
   font: inherit;
   font-size: $text-sm;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
@@ -360,7 +360,7 @@ fieldset > .btn {
 
 .banner-error a {
   color: $color-danger;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .banner-info {
@@ -437,7 +437,7 @@ fieldset > .btn {
   background: $color-bg;
   color: $color-muted;
   font-size: $text-sm;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .data-table tbody tr:last-child td {
@@ -451,6 +451,16 @@ fieldset > .btn {
 .data-table td.mono {
   white-space: nowrap;
   overflow-wrap: normal;
+}
+
+.compare .data-table th:nth-child(2),
+.compare .data-table td:nth-child(2) {
+  min-width: 8rem;
+}
+
+.compare .data-table td.mono {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .click-row {
@@ -469,7 +479,7 @@ fieldset > .btn {
 
 .customer-name {
   display: block;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .meta {
@@ -552,7 +562,7 @@ fieldset {
 .label,
 .field label {
   font-size: $text-sm;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .field input,
@@ -741,6 +751,11 @@ fieldset {
     white-space: nowrap;
   }
 
+  .data-table td.mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .totals,
   .preview div,
   .totals div {
@@ -760,5 +775,9 @@ fieldset {
   .order-ref-row {
     grid-template-columns: 1fr minmax(8rem, 12rem);
     align-items: start;
+  }
+
+  .order-ref-row > .field.field-narrow {
+    max-width: none;
   }
 }

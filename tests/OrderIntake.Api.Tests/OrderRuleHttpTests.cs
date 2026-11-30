@@ -90,6 +90,42 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         using var problem = await JsonDocument.ParseAsync(await conflict.Content.ReadAsStreamAsync());
         Assert.Equal(orderId, problem.RootElement.GetProperty("existingOrderId").GetGuid());
+        Assert.Equal(
+            $"Order {externalRef} is Confirmed; changes can't be requested.",
+            problem.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Submit_AtCapBoundary_Accepts100Lines64SkuAnd200Name()
+    {
+        var lines = Enumerable.Range(1, 100)
+            .Select(i => new { sku = $"SKU-{i}", name = "Widget", quantity = 1, unitPrice = 1m })
+            .ToArray();
+        var cap = await Client(StaffIds.Ada).PostAsJsonAsync(
+            "/api/orders",
+            new
+            {
+                externalRef = "PO-CAP-" + Guid.NewGuid().ToString("N")[..6],
+                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                currency = "USD",
+                lines
+            },
+            Json);
+        Assert.Equal(HttpStatusCode.Created, cap.StatusCode);
+
+        var sku = new string('S', 64);
+        var name = new string('N', 200);
+        var text = await Client(StaffIds.Ada).PostAsJsonAsync(
+            "/api/orders",
+            new
+            {
+                externalRef = "PO-TEXT-" + Guid.NewGuid().ToString("N")[..6],
+                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                currency = "USD",
+                lines = new[] { new { sku, name, quantity = 1, unitPrice = 1m } }
+            },
+            Json);
+        Assert.Equal(HttpStatusCode.Created, text.StatusCode);
     }
 
     [Fact]
@@ -211,7 +247,7 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
             new
             {
                 externalRef,
-                customer = new { id = "acme", email = "buyer@acme.test", name = "Acme Buyer" },
+                customer = new { id = "acme", email = "proposed@acme.test", name = "Acme Proposed Ltd" },
                 currency = "USD",
                 notes = "Proposed notes",
                 lines = new[] { new { sku = "WIDGET", name = "Widget", quantity = 1, unitPrice = 10m } }
@@ -223,7 +259,9 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
         Assert.Equal("Original", item.Current.Notes);
         Assert.Equal("Proposed notes", item.Proposed.Notes);
         Assert.Equal("acme", item.Proposed.Customer.Id);
-        Assert.Equal("buyer@acme.test", item.Proposed.Customer.Email);
+        Assert.Equal("proposed@acme.test", item.Proposed.Customer.Email);
+        Assert.Equal("Acme Proposed Ltd", item.Proposed.Customer.Name);
+        Assert.Equal("Acme Buyer", item.Current.Customer.Name);
     }
 
     private HttpClient Client(Guid staffId)

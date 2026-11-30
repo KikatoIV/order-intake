@@ -31,7 +31,7 @@
 
 <form class="panel form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
   <div class="order-ref-row">
-  <div class="field" [class.field-invalid]="invalid('externalRef')">
+    <div class="field" [class.field-invalid]="invalid('externalRef')">
     <label for="externalRef">External ref</label>
     <input
       id="externalRef"
@@ -48,6 +48,29 @@
     @if (invalid('externalRef')) {
       <p class="field-error" id="externalRef-error">{{ errorText('externalRef') }}</p>
     }
+    </div>
+
+    <div class="field field-narrow" [class.field-invalid]="invalid('currency')">
+    <label for="currency">Currency</label>
+    <input
+      id="currency"
+      type="text"
+      name="currency"
+      formControlName="currency"
+      required
+      maxlength="3"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="GBP"
+      (input)="onCurrencyInput($event)"
+      [attr.aria-invalid]="invalid('currency') ? true : null"
+      [attr.aria-describedby]="describedBy('currency', 'currency-hint', 'currency-error')"
+    />
+    <p class="hint" id="currency-hint">Three uppercase letters, such as GBP.</p>
+    @if (invalid('currency')) {
+      <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
+    }
+    </div>
   </div>
 
   <fieldset>
@@ -115,29 +138,6 @@
       </div>
     </div>
   </fieldset>
-
-  <div class="field field-narrow" [class.field-invalid]="invalid('currency')">
-    <label for="currency">Currency</label>
-    <input
-      id="currency"
-      type="text"
-      name="currency"
-      formControlName="currency"
-      required
-      maxlength="3"
-      autocomplete="off"
-      spellcheck="false"
-      placeholder="GBP"
-      (input)="onCurrencyInput($event)"
-      [attr.aria-invalid]="invalid('currency') ? true : null"
-      [attr.aria-describedby]="describedBy('currency', 'currency-hint', 'currency-error')"
-    />
-    <p class="hint" id="currency-hint">Three uppercase letters, such as GBP.</p>
-    @if (invalid('currency')) {
-      <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
-    }
-  </div>
-  </div>
 
   <fieldset [attr.aria-describedby]="linesError() ? 'lines-error' : null">
     <legend>Lines</legend>
