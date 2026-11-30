@@ -1,47 +1,127 @@
-# Order Intake API
+# Order intake
 
-HTTP API for taking and tracking orders. SQLite is created on startup. There is no login. The current sales rep is the `X-Staff-Id` header (see `GET /api/staff`).
+Sales reps submit customer orders and track them. The API stores orders in a SQLite file it creates on first start. The Angular app is the form, the order list, and the update inbox.
 
-The API listens on [http://localhost:5000](http://localhost:5000). Interactive docs (Development only): [http://localhost:5000/swagger](http://localhost:5000/swagger).
+There is no login. The header rep switcher sends `X-Staff-Id`. Design notes are in [SOLUTION.md](SOLUTION.md).
 
-## Run
+## Prerequisites
+
+- .NET 8 SDK
+- Node.js 22.22.3 or newer, or 24.15 or newer, or 26 or newer. Angular 22 does not run on Node 18 or 20.
+
+Nothing else. The first start creates `src/OrderIntake.Api/orders.db`.
+
+## Quick start
+
+From the repo root:
 
 ```bash
+./run.sh
+```
+
+```bat
+run.bat
+```
+
+`run.sh` restores, starts both processes, and stops both on Ctrl+C. `run.bat` restores and opens two windows, "Order Intake API" and "Order Intake UI". Close the windows to stop. The first run with `frontend/` present runs `npm ci`. Later runs skip it.
+
+- API: http://localhost:5000
+- Swagger (Development): http://localhost:5000/swagger
+- UI: http://localhost:4200
+
+If `frontend/` is not in the checkout yet, the scripts start the API and say so.
+
+## Manual start
+
+API:
+
+```bash
+dotnet restore
 dotnet run --project src/OrderIntake.Api
 ```
 
-That uses the `http` launch profile and listens on port 5000. The file `src/OrderIntake.Api/orders.db` appears the first time the process starts.
-
-## Test
+UI, from `frontend/`:
 
 ```bash
-dotnet build
+npm ci
+npm start
+```
+
+`npm ci` is only needed the first time, or after dependencies change. `npm start` serves on port 4200 and proxies `/api` to http://localhost:5000.
+
+On Windows the same commands work in two `cmd` windows. Use `src\OrderIntake.Api` as the project path.
+
+## Docker
+
+Requires `frontend/` in the repo (the web image runs `npm ci` and `npm run build` there).
+
+```bash
+docker compose up --build
+```
+
+The UI is http://localhost:4200. Nginx serves the built app and proxies `/api` to the API container. The API is also on http://localhost:5000, with Swagger at http://localhost:5000/swagger. `orders.db` is stored in the named volume `orders-data`.
+
+## Tests
+
+```bash
 dotnet test
 ```
 
-## Projects
+```bash
+cd frontend && npm test
+```
 
-| Project | Role |
-| --- | --- |
-| `src/OrderIntake.Domain` | Order aggregate, validation, status transitions, update requests. No framework references. |
-| `src/OrderIntake.Application` | Submit, idempotency, inbox, and decisions. |
-| `src/OrderIntake.Infrastructure` | EF Core and SQLite. |
-| `src/OrderIntake.Api` | HTTP contract, rate limits, CORS, Swagger. |
+`npm test` runs Vitest once and exits. It does not need a browser.
 
-## Endpoints
+## Demo
 
-| Method | Path | Notes |
+1. Open http://localhost:4200 and pick Ada Okonkwo in the header.
+2. Create an order with external reference `PO-1001`. The result is created.
+3. Submit the same order again. The message says the order already exists and nothing changes.
+4. Switch to Grace Mensah. Submit `PO-1001` again with a different quantity. The message says the changes were sent to Ada Okonkwo for review. The order itself is unchanged.
+5. Switch back to Ada. Open the inbox from the badge. The current lines and the proposed lines are side by side. Accept the request. The new quantity is now the order.
+6. While that order is still Pending, try to set the status to Fulfilled. That is refused: Pending can only go to Confirmed or Cancelled.
+
+## API
+
+Writes need `X-Staff-Id`. So does `GET /api/inbox`. Other reads do not. A missing or unknown id is `400` ProblemDetails with detail `select a sales rep`. Validation errors are `400` with field errors. Every error is ProblemDetails.
+
+`POST /api/orders` returns an envelope: `outcome`, `message`, `order`, and `updateRequest` when there is one.
+
+| Method | Path | Purpose | Status codes |
+| --- | --- | --- | --- |
+| GET | `/api/staff` | Seeded sales reps | 200 |
+| POST | `/api/orders` | Create, replay, owner update, or request an update | 201 created, 200 existing or updated, 202 update requested, 400, 409 |
+| GET | `/api/orders` | List orders, newest first | 200 |
+| GET | `/api/orders/{id}` | One order | 200, 404 |
+| POST | `/api/orders/{id}/status` | Change status. The same status again is a no-op | 200, 404, 409 |
+| GET | `/api/inbox` | Pending update requests on orders the current rep created | 200, 400 |
+| GET | `/api/update-requests/{id}` | One update request | 200, 404 |
+| POST | `/api/update-requests/{id}/accept` | Owner applies the proposal | 200, 400, 403, 404, 409 |
+| POST | `/api/update-requests/{id}/reject` | Owner rejects the proposal | 200, 400, 403, 404, 409 |
+| GET | `/api/orders/{id}/comments` | Comments, oldest first | 200, 404 |
+| POST | `/api/orders/{id}/comments` | Add a comment. Body `{ "body": "..." }` | 201, 400, 404 |
+
+Reads are limited to 60 requests a minute per client IP. Writes are limited to 20. Over the limit is `429` with `Retry-After`.
+
+## Seeded reps
+
+| Name | Email | Id |
 | --- | --- | --- |
-| GET | `/api/staff` | Seeded sales reps. |
-| POST | `/api/orders` | Envelope: `created`, `existing`, `updated`, or `updateRequested`. Needs `X-Staff-Id`. |
-| GET | `/api/orders` | Newest first. |
-| GET | `/api/orders/{id}` | |
-| POST | `/api/orders/{id}/status` | `{ "status": "Confirmed" }`. Needs `X-Staff-Id`. |
-| GET | `/api/inbox` | Pending requests on orders the current rep created. Needs `X-Staff-Id`. |
-| GET | `/api/update-requests/{id}` | |
-| POST | `/api/update-requests/{id}/accept` | Owner only. Body `{ "comment": "..." }` is optional. |
-| POST | `/api/update-requests/{id}/reject` | Owner only. |
-| GET | `/api/orders/{id}/comments` | Oldest first. |
-| POST | `/api/orders/{id}/comments` | `{ "body": "..." }`. Needs `X-Staff-Id`. |
+| Ada Okonkwo | ada.okonkwo@northwind.example | `6f1c5c2e-1b7a-4c0d-9a11-0b5d2e6a7c31` |
+| Grace Mensah | grace.mensah@northwind.example | `8a2d6e4f-3c8b-4d1e-8b22-1c6e3f7b8d42` |
+| Linus Berg | linus.berg@northwind.example | `9b3e7f50-4d9c-4e2f-9c33-2d7f408c9e53` |
 
-Writes are limited to 20 requests per minute per client IP. Reads are limited to 60. Over the limit is `429` with `Retry-After`. Every error is ProblemDetails.
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `src/OrderIntake.Domain` | Order rules. No framework references. |
+| `src/OrderIntake.Application` | Submit, status changes, inbox, decisions, comments. |
+| `src/OrderIntake.Infrastructure` | EF Core and SQLite. |
+| `src/OrderIntake.Api` | HTTP, rate limits, Swagger. |
+| `tests/` | Domain, application (SQLite), and API tests. |
+| `frontend/` | Angular app. Added from its own branch. |
+| `run.sh`, `run.bat` | One-command local start. |
+| `Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` | Optional container start. |
+| [SOLUTION.md](SOLUTION.md) | Why it is built this way. |
