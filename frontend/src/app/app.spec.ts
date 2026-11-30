@@ -141,6 +141,11 @@ describe('shell', () => {
     await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
     await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
     expect(document.activeElement?.id).toBe('sales-rep');
+
+    const content = fixture.nativeElement.querySelector('#content') as HTMLElement;
+    expect(content?.hasAttribute('inert')).toBe(true);
+    const fab = fixture.nativeElement.querySelector('.fab-create') as HTMLElement | null;
+    expect(fab?.hasAttribute('inert')).toBe(true);
     http.verify();
   });
 
@@ -188,6 +193,8 @@ describe('shell', () => {
     http.expectOne('/api/staff').flush([ada]);
     fixture.detectChanges();
 
+    expect(localStorage.getItem(ONBOARDED_KEY)).toBeNull();
+
     const select = fixture.nativeElement.querySelector('#sales-rep') as HTMLSelectElement;
     select.value = 's1';
     select.dispatchEvent(new Event('change'));
@@ -198,6 +205,7 @@ describe('shell', () => {
 
     expect(fixture.nativeElement.querySelector('.rep-slot--modal')).toBeNull();
     expect(fixture.nativeElement.querySelector('.topbar a[href="/orders/new"]')).toBeNull();
+    expect(localStorage.getItem(ONBOARDED_KEY)).toBe('1');
     http.verify();
   });
 
