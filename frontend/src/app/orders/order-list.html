@@ -1,0 +1,63 @@
+<div class="page-head">
+  <h1>Orders</h1>
+  <p class="lede">Newest first. Open a row for lines, totals, and status.</p>
+</div>
+
+@if (loading()) {
+  <p class="status" role="status">Loading orders…</p>
+} @else {
+  @if (error(); as problem) {
+    <div class="banner banner-error" role="alert">
+      <p>{{ message(problem) }}</p>
+      <button type="button" class="btn" (click)="load()">Try again</button>
+    </div>
+  }
+
+  @if (orders().length === 0 && !error()) {
+    <div class="empty panel">
+      <p>No orders yet.</p>
+      <a class="btn btn-primary" routerLink="/orders/new">Create an order</a>
+    </div>
+  } @else if (orders().length > 0) {
+    <div class="panel">
+      <table class="data-table">
+        <caption class="visually-hidden">
+          Orders, newest first
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">External ref</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="num">Total</th>
+            <th scope="col">Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (order of orders(); track order.id) {
+            <tr class="click-row" (click)="open($event, order.id)">
+              <td data-label="External ref">
+                <a class="ref" [routerLink]="['/orders', order.id]">{{ order.externalRef }}</a>
+              </td>
+              <td data-label="Customer">
+                <span>
+                  <span class="customer-name">{{ order.customer.name }}</span>
+                  <span class="muted">{{ order.customer.email }}</span>
+                </span>
+              </td>
+              <td data-label="Status">
+                <span class="badge badge-{{ statusClass(order.status) }}">{{ order.status }}</span>
+              </td>
+              <td class="num" data-label="Total">
+                {{ formatMoney(order.total, order.currency) }}
+              </td>
+              <td data-label="Created">
+                {{ order.createdAt | date: 'd MMM yyyy, HH:mm' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

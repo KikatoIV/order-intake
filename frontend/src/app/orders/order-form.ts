@@ -1,0 +1,469 @@
+import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  AbstractControl,
+  FormArray,
+  FormBuilder,
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  ValidationErrors,
+  ValidatorFn,
+} from '@angular/forms';
+import { Title } from '@angular/platform-browser';
+import { Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ApiError, applyFieldErrors, errorMessage } from '../api/api-error';
+import { OrdersApi } from '../api/orders-api';
+import { CreateOrderRequest } from '../models/order';
+import { CurrentStaff } from '../staff/current-staff';
+import { formatMoney, hasAtMostTwoDecimalPlaces, previewTotals } from './money';
+
+interface LineControls {
+  sku: FormControl<string>;
+  name: FormControl<string>;
+  quantity: FormControl<number | null>;
+  unitPrice: FormControl<number | null>;
+}
+
+interface OrderControls {
+  externalRef: FormControl<string>;
+  customer: FormGroup<{
+    id: FormControl<string>;
+    name: FormControl<string>;
+    email: FormControl<string>;
+  }>;
+  currency: FormControl<string>;
+  notes: FormControl<string>;
+  changeComment: FormControl<string>;
+  lines: FormArray<FormGroup<LineControls>>;
+}
+
+@Component({
+  selector: 'app-order-form',
+  imports: [ReactiveFormsModule, RouterLink],
+  templateUrl: './order-form.html',
+})
+export class OrderForm {
+  private readonly api = inject(OrdersApi);
+  private readonly staff = inject(CurrentStaff);
+  private readonly router = inject(Router);
+  private readonly formBuilder = inject(FormBuilder);
+  private readonly title = inject(Title);
+  private readonly formAlert = viewChild<ElementRef<HTMLElement>>('formAlert');
+  private readonly reviewAlert = viewChild<ElementRef<HTMLElement>>('reviewAlert');
+  private nextLineId = 1;
+  private readonly lineIds = new WeakMap<AbstractControl, number>();
+
+  protected readonly submitting = signal(false);
+  protected readonly attempted = signal(false);
+  protected readonly formError = signal<string | null>(null);
+  protected readonly reviewNotice = signal<{ message: string; orderId: string } | null>(null);
+  protected readonly existingOrderId = signal<string | null>(null);
+  protected readonly unmatched = signal<string[]>([]);
+  protected readonly formatMoney = formatMoney;
+
+  protected readonly form: FormGroup<OrderControls> = this.formBuilder.group({
+    externalRef: this.formBuilder.nonNullable.control('', requiredTrimmed(64)),
+    customer: this.formBuilder.group({
+      id: this.formBuilder.nonNullable.control('', requiredTrimmed(64)),
+      name: this.formBuilder.nonNullable.control('', requiredTrimmed(200)),
+      email: this.formBuilder.nonNullable.control('', customerEmail),
+    }),
+    currency: this.formBuilder.nonNullable.control('', currencyCode),
+    notes: this.formBuilder.nonNullable.control('', optionalMax(1000)),
+    changeComment: this.formBuilder.nonNullable.control('', optionalMax(1000)),
+    lines: this.formBuilder.array<FormGroup<LineControls>>([this.createLine()], {
+      validators: [atLeastOneLine, uniqueSkus],
+    }),
+  });
+
+  private readonly draft = signal(this.form.getRawValue());
+  protected readonly preview = computed(() => previewTotals(this.draft().lines));
+  protected readonly duplicateFlags = computed(() =>
+    duplicateSkuFlags(this.draft().lines.map((line) => line.sku)),
+  );
+
+  constructor() {
+    this.title.setTitle('New order · Order intake');
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.draft.set(this.form.getRawValue());
+    });
+  }
+
+  protected get lines(): FormArray<FormGroup<LineControls>> {
+    return this.form.controls.lines;
+  }
+
+  protected addLine(): void {
+    this.lines.push(this.createLine());
+    const index = this.lines.length - 1;
+    setTimeout(() => document.getElementById(`line-${index}-sku`)?.focus());
+  }
+
+  protected removeLine(index: number): void {
+    this.lines.removeAt(index);
+    this.lines.markAsTouched();
+  }
+
+  protected lineKey(control: AbstractControl): number {
+    const existing = this.lineIds.get(control);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const id = this.nextLineId++;
+    this.lineIds.set(control, id);
+    return id;
+  }
+
+  protected onCurrencyInput(event: Event): void {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) {
+      return;
+    }
+    const upper = input.value.toUpperCase();
+    if (upper === this.form.controls.currency.value) {
+      return;
+    }
+    this.form.controls.currency.setValue(upper);
+    input.value = upper;
+  }
+
+  protected invalid(path: string): boolean {
+    const control = this.form.get(path);
+    return !!control && control.invalid && (control.touched || this.attempted());
+  }
+
+  protected errorText(path: string): string {
+    const control = this.form.get(path);
+    return control?.errors ? describeErrors(control.errors) : '';
+  }
+
+  protected describedBy(path: string, hintId: string, errorId: string): string {
+    return this.invalid(path) ? `${hintId} ${errorId}` : hintId;
+  }
+
+  protected lineSkuError(index: number): string | null {
+    const control = this.lines.at(index)?.controls.sku;
+    if (!control) {
+      return null;
+    }
+    const show = control.touched || this.attempted();
+    if (!show) {
+      return null;
+    }
+    if (control.errors) {
+      return describeErrors(control.errors);
+    }
+    if (this.duplicateFlags()[index]) {
+      return 'This SKU is already on the order.';
+    }
+    return null;
+  }
+
+  protected lineError(index: number, name: keyof LineControls): string | null {
+    if (name === 'sku') {
+      return this.lineSkuError(index);
+    }
+    const control = this.lines.at(index)?.controls[name];
+    if (!control || !control.errors || !(control.touched || this.attempted())) {
+      return null;
+    }
+    return describeErrors(control.errors);
+  }
+
+  protected linesError(): string | null {
+    const server = this.lines.errors?.['server'];
+    if (typeof server === 'string' && (this.attempted() || this.lines.touched)) {
+      return server;
+    }
+    if (!this.attempted() && !this.lines.touched) {
+      return null;
+    }
+    if (this.lines.hasError('atLeastOne')) {
+      return 'Add at least one line.';
+    }
+    return null;
+  }
+
+  protected lineTotalText(index: number): string {
+    const total = this.preview().lineTotals[index];
+    if (total === null || total === undefined) {
+      return '—';
+    }
+    return formatMoney(total, this.form.controls.currency.value);
+  }
+
+  protected submit(): void {
+    this.formError.set(null);
+    this.reviewNotice.set(null);
+    this.existingOrderId.set(null);
+    this.unmatched.set([]);
+
+    if (!this.staff.staffId()) {
+      this.attempted.set(true);
+      this.form.markAllAsTouched();
+      this.formError.set('Select a sales rep.');
+      this.focusAlert();
+      return;
+    }
+
+    if (this.form.invalid) {
+      this.attempted.set(true);
+      this.form.markAllAsTouched();
+      this.formError.set('Some fields need attention.');
+      if (this.lines.length === 0) {
+        this.focusAlert();
+      } else {
+        this.focusFirstInvalid();
+      }
+      return;
+    }
+
+    this.submitting.set(true);
+    this.api.create(toCreateRequest(this.form.getRawValue())).subscribe({
+      next: (result) => {
+        this.submitting.set(false);
+        if (result.outcome === 'updateRequested') {
+          this.reviewNotice.set({
+            message: result.message || 'Your changes were sent to the order owner for review.',
+            orderId: result.order.id,
+          });
+          this.focusReview();
+          return;
+        }
+        const notice =
+          result.outcome === 'updated'
+            ? 'Your changes were applied.'
+            : result.outcome === 'existing'
+              ? result.message || 'This order already exists. No changes were made.'
+              : null;
+        void this.router.navigate(['/orders', result.order.id], {
+          state: notice ? { notice, noticeOrderId: result.order.id } : {},
+        });
+      },
+      error: (error: ApiError) => {
+        this.submitting.set(false);
+        this.showServerError(error);
+      },
+    });
+  }
+
+  private showServerError(error: ApiError): void {
+    if (error.status === 400) {
+      const unmatched = applyFieldErrors(this.form, error.fieldErrors);
+      this.unmatched.set(unmatched);
+      this.attempted.set(true);
+      this.formError.set('Some fields need attention.');
+      if (unmatched.length === Object.keys(error.fieldErrors).length) {
+        this.focusAlert();
+      } else {
+        this.focusFirstInvalid();
+      }
+      return;
+    }
+
+    if (error.status === 409) {
+      this.formError.set(error.detail || "Those changes can't be requested.");
+      this.existingOrderId.set(error.existingOrderId ?? null);
+      this.focusAlert();
+      return;
+    }
+
+    this.formError.set(errorMessage(error));
+    this.focusAlert();
+  }
+
+  private focusFirstInvalid(): void {
+    setTimeout(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+  }
+
+  private focusAlert(): void {
+    setTimeout(() => this.formAlert()?.nativeElement.focus());
+  }
+
+  private focusReview(): void {
+    setTimeout(() => {
+      const element = this.reviewAlert()?.nativeElement;
+      if (!element) {
+        return;
+      }
+      element.focus();
+      element.scrollIntoView({ block: 'start' });
+    });
+  }
+
+  private createLine(): FormGroup<LineControls> {
+    return this.formBuilder.group({
+      sku: this.formBuilder.nonNullable.control('', requiredText()),
+      name: this.formBuilder.nonNullable.control('', requiredText()),
+      quantity: this.formBuilder.control<number | null>(1, positiveInteger),
+      unitPrice: this.formBuilder.control<number | null>(null, nonNegativePrice),
+    });
+  }
+}
+
+function toCreateRequest(value: {
+  externalRef: string;
+  customer: { id: string; email: string; name: string };
+  currency: string;
+  notes: string;
+  changeComment: string;
+  lines: { sku: string; name: string; quantity: number | null; unitPrice: number | null }[];
+}): CreateOrderRequest {
+  const notes = value.notes.trim();
+  const changeComment = value.changeComment.trim();
+  const request: CreateOrderRequest = {
+    externalRef: value.externalRef.trim(),
+    customer: {
+      id: value.customer.id.trim(),
+      email: value.customer.email.trim(),
+      name: value.customer.name.trim(),
+    },
+    currency: value.currency.trim().toUpperCase(),
+    lines: value.lines.map((line) => ({
+      sku: line.sku.trim(),
+      name: line.name.trim(),
+      quantity: Number(line.quantity),
+      unitPrice: Number(line.unitPrice),
+    })),
+  };
+  if (notes) {
+    request.notes = notes;
+  }
+  if (changeComment) {
+    request.changeComment = changeComment;
+  }
+  return request;
+}
+
+function duplicateSkuFlags(skus: readonly string[]): boolean[] {
+  const trimmed = skus.map((sku) => sku.trim());
+  const counts = new Map<string, number>();
+  for (const sku of trimmed) {
+    if (sku === '') {
+      continue;
+    }
+    counts.set(sku, (counts.get(sku) ?? 0) + 1);
+  }
+  return trimmed.map((sku) => sku !== '' && (counts.get(sku) ?? 0) > 1);
+}
+
+function requiredTrimmed(max: number): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = typeof control.value === 'string' ? control.value.trim() : '';
+    if (!value) {
+      return { required: true };
+    }
+    if (value.length > max) {
+      return { maxlength: { requiredLength: max, actualLength: value.length } };
+    }
+    return null;
+  };
+}
+
+function requiredText(): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = typeof control.value === 'string' ? control.value.trim() : '';
+    return value ? null : { required: true };
+  };
+}
+
+function optionalMax(max: number): ValidatorFn {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = typeof control.value === 'string' ? control.value.trim() : '';
+    if (value.length > max) {
+      return { maxlength: { requiredLength: max, actualLength: value.length } };
+    }
+    return null;
+  };
+}
+
+function customerEmail(control: AbstractControl): ValidationErrors | null {
+  const value = typeof control.value === 'string' ? control.value.trim() : '';
+  if (!value) {
+    return { required: true };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    return { email: true };
+  }
+  return null;
+}
+
+function currencyCode(control: AbstractControl): ValidationErrors | null {
+  const value = typeof control.value === 'string' ? control.value.trim() : '';
+  if (!value) {
+    return { required: true };
+  }
+  if (!/^[A-Z]{3}$/.test(value)) {
+    return { currency: true };
+  }
+  return null;
+}
+
+function positiveInteger(control: AbstractControl): ValidationErrors | null {
+  const raw: unknown = control.value;
+  if (raw === null || raw === undefined || raw === '') {
+    return { required: true };
+  }
+  const value = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    return { positiveInteger: true };
+  }
+  return null;
+}
+
+function nonNegativePrice(control: AbstractControl): ValidationErrors | null {
+  const raw: unknown = control.value;
+  if (raw === null || raw === undefined || raw === '') {
+    return { required: true };
+  }
+  const value = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    return { min: { min: 0, actual: value } };
+  }
+  if (!hasAtMostTwoDecimalPlaces(value)) {
+    return { decimals: true };
+  }
+  return null;
+}
+
+function atLeastOneLine(control: AbstractControl): ValidationErrors | null {
+  const array = control as FormArray;
+  return array.length > 0 ? null : { atLeastOne: true };
+}
+
+function uniqueSkus(control: AbstractControl): ValidationErrors | null {
+  const array = control as FormArray<FormGroup<LineControls>>;
+  const flags = duplicateSkuFlags(array.controls.map((group) => group.controls.sku.value));
+  return flags.some(Boolean) ? { duplicateSku: true } : null;
+}
+
+function describeErrors(errors: ValidationErrors): string {
+  const server = errors['server'];
+  if (typeof server === 'string') {
+    return server;
+  }
+  if (errors['required']) {
+    return 'This field is required.';
+  }
+  if (errors['email']) {
+    return 'Enter a valid email address.';
+  }
+  if (errors['currency']) {
+    return 'Use exactly 3 uppercase letters, such as GBP.';
+  }
+  if (errors['positiveInteger']) {
+    return 'Enter a whole number greater than 0.';
+  }
+  if (errors['min']) {
+    return 'Unit price cannot be negative.';
+  }
+  if (errors['decimals']) {
+    return 'Use at most 2 decimal places.';
+  }
+  const maxlength = errors['maxlength'] as { requiredLength: number } | undefined;
+  if (maxlength) {
+    return `Use ${maxlength.requiredLength} characters or fewer.`;
+  }
+  return 'Check this field.';
+}
