@@ -1,0 +1,12 @@
+# Not auto-loaded. Use only when the default Compose bridge cannot route web -> api:
+#   docker compose -f docker-compose.yml -f docker-compose.override.sandbox.yml up --build
+services:
+  api:
+    ports:
+      - "5000:5000"
+      - "4200:80"
+  web:
+    network_mode: service:api
+    ports: !reset []
+    volumes:
+      - ./frontend/nginx.sandbox.conf:/etc/nginx/conf.d/default.conf:ro

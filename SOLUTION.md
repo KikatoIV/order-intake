@@ -28,7 +28,8 @@ The brief asks for minimal local steps. SQLite is a single file that the app cre
 
 - **Why not in-memory:** an in-memory store makes the duplicate rule a lie, because there's no real unique constraint, no real concurrency and no persistence. I wanted the idempotency guarantee to come from the database, as it would in production.
 - **Why not Postgres or SQL Server:** that's more realistic, but it costs the reviewer a container or an install. EF Core keeps the switch to a provider change plus a migration.
-- **SQLite quirks I handled:** timestamps are stored as UTC `DateTime` because EF Core can't sort `DateTimeOffset` on SQLite. Decimals are stored as text, which is exact; aggregation happens in memory, which is fine at this scale. WAL mode and a busy timeout are on, so concurrent writes wait instead of failing.
+- **Schema:** the app calls `EnsureCreated()` at startup (no EF migrations). A schema change means stopping the API and deleting the SQLite file (local: `src/OrderIntake.Api/orders.db*`; Docker: `docker compose down -v`).
+- **SQLite quirks I handled:** timestamps are stored as UTC `DateTime` and serialised in JSON with a `Z` suffix via value converters. EF Core can't sort `DateTimeOffset` on SQLite. Decimals are stored as text, which is exact; aggregation happens in memory, which is fine at this scale. WAL mode and a busy timeout are on, so concurrent writes wait instead of failing.
 
 ## Idempotent submission
 
@@ -42,15 +43,17 @@ Each submission is normalised and hashed into a fingerprint. Before hashing, lin
 | Same reference, same content as the current order or any earlier accepted or auto-applied version | `200 OK`, outcome `existing`, header `Idempotent-Replay: true`. Nothing changes. |
 | Same reference, different content, sent by the rep who created the order, order still Pending | `200 OK`, outcome `updated`. The change applies directly and is recorded for audit. |
 | Same reference, different content, sent by another rep, order still Pending | `202 Accepted`, outcome `updateRequested`. Nothing is overwritten. An update request is created for the owner to review. Sending the same proposal again returns the same request. |
-| Same reference, different content, order no longer Pending | `409 Conflict`. Confirmed, fulfilled or cancelled orders can't be changed this way. |
+| Same reference, different content, order no longer Pending | `409 Conflict` with extension `existingOrderId`. Confirmed, fulfilled or cancelled orders can't be changed this way. |
+
+When the owner resubmits while still Pending, the code resolves before matching another rep's pending request on the same fingerprint.
 
 An accepted or auto-applied version counts as a replay so that a slow network retry of the original request can never undo a change that has already been approved.
 
-**How it is enforced.** A unique index on (customer id, external reference) is the source of truth. The application looks the order up first, but that lookup is only an optimisation. If two identical requests race, both pass the lookup and both try to insert. The database rejects the second, and the losing request clears its context, reloads the winning order and runs the same decision. The caller sees `200 existing`, or `202`/`409` if the content differed, never a `500` and never a duplicate. There is a test that runs this race with two separate database contexts.
+**How it is enforced.** A unique index on (customer id, external reference) is the source of truth. The application looks the order up first, but that lookup is only an optimisation. If two identical requests race, both pass the lookup and both try to insert. The database rejects the second; the losing request clears its change tracker, reloads the winning order, and runs the same decision. The caller sees `200 existing`, or `202`/`409` if the content differed, never a `500` and never a duplicate. Parallel owner updates with different payloads apply the first `updated` and return `existing` for the duplicate fingerprint. Tests cover these races with separate database contexts.
 
 ## Update requests and the current rep
 
-A different payload from another rep is treated as a request, not an overwrite, because silently replacing someone else's order is the worst outcome for a sales team. The owner sees a badge and an inbox with the current and proposed lines side by side, and accepts or rejects with an optional comment.
+A different payload from another rep is treated as a request, not an overwrite, because silently replacing someone else's order is the worst outcome for a sales team. The owner sees a badge and an inbox with the current and proposed lines side by side, and accepts or rejects with an optional comment. Inbox snapshots include currency on both the current and proposed line sets.
 
 - Only the rep who created the order can decide (`403` otherwise).
 - A request can only be accepted while the order is Pending, and it can only be decided once (`409`).
@@ -64,7 +67,7 @@ A different payload from another rep is treated as a request, not an overwrite, 
 
 The client sends quantity and unit price only. The server computes each line total (`quantity × unit price`, rounded to 2 decimals, half away from zero), then the subtotal as the sum of the rounded lines, then the total. Totals sent by a client are never trusted, and computing them in the `Order` aggregate means every path that creates or changes an order (submit, owner update, accepted request) produces the same numbers. The UI shows a live preview, but the server's figures are the ones stored.
 
-Validation lives in the same place: at least one line, positive whole-number quantities, non-negative prices with at most 2 decimals, no duplicate SKUs, a valid email, a 3-letter currency, and length limits on text.
+Validation lives in the same place: at least one line, positive whole-number quantities (integers only — non-integers are `400` with a JSON-path key such as `lines[0].quantity`), quantities up to 1,000,000, unit prices up to 1,000,000,000, non-negative prices with at most 2 decimals, no duplicate SKUs, a valid email, a 3-letter currency, and length limits on text. Invalid JSON bodies map to `400` ValidationProblemDetails keyed by JSON path.
 
 ## Status state machine
 
@@ -77,21 +80,23 @@ Validation lives in the same place: at least one line, positive whole-number qua
 
 The table lives in one place in the domain. The API returns `allowedTransitions` with every order, so the UI only shows buttons that will work. A blocked change returns `409` with a message naming the current status and the allowed options. Asking for the status an order already has is a harmless `200`, so retries are safe. An integer version on the order catches two people changing it at the same moment; the second one gets a `409` and can refresh.
 
+`GET /api/orders` sorts by `createdAt` descending, then SQLite `rowid`, so ties have a stable order.
+
 ## Errors
 
-Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
+Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (with per-field errors keyed by JSON path where applicable), `403`, `404`, `409` and `429`. Domain errors are mapped in one exception handler, so endpoints stay free of try/catch. Successful submissions return a small envelope (`outcome`, `message`, `order`, and `updateRequest` when relevant), so the UI can show exactly what happened without guessing from status codes.
 
 ## Rate limiting
 
-The brief has no authentication, so the only protection is ASP.NET Core's built-in rate limiter: a fixed window per client IP, 60 requests a minute for reads and 20 a minute for writes. Rejections are a `429` ProblemDetails with `Retry-After`. I don't trust `X-Forwarded-For`, because without a known proxy anyone could spoof it to dodge the limit; behind a real load balancer I'd configure forwarded headers for that proxy only.
+The brief has no authentication, so the only protection is ASP.NET Core's built-in rate limiter: a fixed window per client IP. Defaults are **20** writes and **60** reads per minute (`RateLimiting:WritesPerMinute` and `RateLimiting:ReadsPerMinute` in configuration). Rejections are `429` ProblemDetails with `Retry-After: 60`. I don't trust `X-Forwarded-For`, because without a known proxy anyone could spoof it to dodge the limit; behind a real load balancer I'd configure forwarded headers for that proxy only. In Docker, nginx proxies every UI call to the API, so the browser and nginx share one rate-limit bucket per client IP as seen by the API.
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **63 tests total:** 31 Domain, 8 Application, 24 API.
 
-- **Domain:** every validation rule, rounding edge cases, every one of the 16 from/to status pairs (leaving Pending supersedes pending requests), revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
-- **Application, on real SQLite:** each submission outcome, replay of an older accepted version, the concurrent duplicate race, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
-- **HTTP:** the response envelope, the replay header and the ProblemDetails shape; accepting after the order is Confirmed (`409`, pending requests already superseded); a missing or unknown rep (`400`); the comment round trip (oldest first, author id and name); and the `429`.
+- **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
+- **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
+- **HTTP:** response envelope, replay header, `existingOrderId` on non-pending resubmit, UTC `Z` timestamps, status rules and validation shapes, comments, inbox currency snapshots, and rate limits.
 - **Front end:** a few tests where logic lives: the totals preview, outcome banners and error mapping. No snapshot tests.
 
 Time comes from an injected `TimeProvider`, so tests are deterministic.
