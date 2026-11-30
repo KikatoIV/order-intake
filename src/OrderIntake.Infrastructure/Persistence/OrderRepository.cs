@@ -34,7 +34,7 @@ public sealed class OrderRepository : IOrderRepository
     public async Task<IReadOnlyList<Order>> ListByCreatedDescAsync(CancellationToken cancellationToken) =>
         await Read()
             .OrderByDescending(order => order.CreatedAt)
-            .ThenByDescending(order => order.Id)
+            .ThenByDescending(order => EF.Property<long>(order, "SqliteRowId"))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Order>> ListByCreatorWithPendingRequestsAsync(Guid createdByStaffId, CancellationToken cancellationToken) =>
@@ -62,6 +62,10 @@ public sealed class OrderRepository : IOrderRepository
     public Task SaveChangesAsync(CancellationToken cancellationToken) =>
         _db.SaveChangesAsync(cancellationToken);
 
+    public void ClearChangeTracker() => _db.ChangeTracker.Clear();
+
+    public bool IsUniqueConstraintViolation(DbUpdateException exception) => IsUniqueViolation(exception);
+
     public async Task AddCommentAsync(OrderComment comment, CancellationToken cancellationToken)
     {
         _db.Comments.Add(comment);
@@ -81,6 +85,7 @@ public sealed class OrderRepository : IOrderRepository
 
     private static IQueryable<Order> WithDetails(IQueryable<Order> query) =>
         query
+            .AsSplitQuery()
             .Include(order => order.Lines)
             .Include(order => order.UpdateRequests)
             .ThenInclude(request => request.Lines)
@@ -92,7 +97,8 @@ public sealed class OrderRepository : IOrderRepository
         {
             if (inner is SqliteException sqlite
                 && (int)sqlite.SqliteErrorCode == 19
-                && sqlite.SqliteExtendedErrorCode == 2067)
+                && (sqlite.SqliteExtendedErrorCode is 2067 or 1555
+                    || sqlite.Message.Contains("UNIQUE constraint failed", StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }

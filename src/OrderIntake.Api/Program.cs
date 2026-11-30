@@ -13,6 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -48,8 +49,11 @@ builder.Services.AddRateLimiter(options =>
             statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(http);
     };
 
-    options.AddPolicy("reads", httpContext => FixedWindow(httpContext, permitLimit: 60));
-    options.AddPolicy("writes", httpContext => FixedWindow(httpContext, permitLimit: 20));
+    var limits = builder.Configuration.GetSection("RateLimiting");
+    var readsPerMinute = limits.GetValue("ReadsPerMinute", 60);
+    var writesPerMinute = limits.GetValue("WritesPerMinute", 20);
+    options.AddPolicy("reads", httpContext => FixedWindow(httpContext, readsPerMinute));
+    options.AddPolicy("writes", httpContext => FixedWindow(httpContext, writesPerMinute));
 });
 
 var app = builder.Build();

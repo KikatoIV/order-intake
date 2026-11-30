@@ -100,6 +100,13 @@ public class OrderValidationTests
     }
 
     [Fact]
+    public void Order_Create_RejectsAbsurdQuantityAndUnitPrice()
+    {
+        Assert.Contains("lines[0].quantity", Reject(lines: Samples.Lines(1_000_001)).Errors.Keys);
+        Assert.Contains("lines[0].unitPrice", Reject(lines: new[] { new LineInput("SKU-1", "Widget", 1, 1_000_000_001m) }).Errors.Keys);
+    }
+
+    [Fact]
     public void Order_Create_RequiresASkuAndANameOnEveryLine()
     {
         var ex = Reject(lines: new[]

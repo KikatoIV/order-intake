@@ -6,7 +6,7 @@ namespace OrderIntake.Domain.Tests;
 public class OrderTotalsTests
 {
     [Fact]
-    public void Order_LineTotal_RoundsHalfAwayFromZero_AndTotalEqualsTheSumOfLineTotals()
+    public void Order_Subtotal_EqualsTheSumOfRoundedLineTotals_AndTotalMatchesSubtotal()
     {
         var order = Samples.Create(lines: new[]
         {

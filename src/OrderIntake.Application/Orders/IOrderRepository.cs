@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using OrderIntake.Domain.Orders;
 
 namespace OrderIntake.Application.Orders;
@@ -19,6 +20,8 @@ public interface IOrderRepository
     Task<bool> SaveNewAsync(Order order, CancellationToken cancellationToken);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);
+    void ClearChangeTracker();
+    bool IsUniqueConstraintViolation(DbUpdateException exception);
     Task AddCommentAsync(OrderComment comment, CancellationToken cancellationToken);
     Task<IReadOnlyList<OrderComment>> ListCommentsAsync(Guid orderId, CancellationToken cancellationToken);
 }

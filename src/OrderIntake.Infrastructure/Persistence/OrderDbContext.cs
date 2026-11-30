@@ -51,8 +51,9 @@ public sealed class OrderDbContext : DbContext
         order.Property(item => item.Subtotal).IsRequired();
         order.Property(item => item.Total).IsRequired();
         order.Property(item => item.CreatedByStaffId).IsRequired();
-        order.Property(item => item.CreatedAt).IsRequired();
-        order.Property(item => item.UpdatedAt).IsRequired();
+        order.Property<long>("SqliteRowId").HasColumnName("rowid");
+        order.Property(item => item.CreatedAt).HasConversion(UtcDateTimeConversions.DateTimeToText).IsRequired();
+        order.Property(item => item.UpdatedAt).HasConversion(UtcDateTimeConversions.DateTimeToText).IsRequired();
         order.Property(item => item.Version).IsConcurrencyToken();
         order.HasOne<Staff>()
             .WithMany()
@@ -121,6 +122,8 @@ public sealed class OrderDbContext : DbContext
         request.Property(item => item.Comment).HasMaxLength(1000);
         request.Property(item => item.DecisionComment).HasMaxLength(1000);
         request.Property(item => item.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+        request.Property(item => item.CreatedAt).HasConversion(UtcDateTimeConversions.DateTimeToText).IsRequired();
+        request.Property(item => item.DecidedAt).HasConversion(UtcDateTimeConversions.NullableDateTimeToText);
         request.HasMany(item => item.Lines)
             .WithOne()
             .HasForeignKey("UpdateRequestId")
@@ -147,7 +150,7 @@ public sealed class OrderDbContext : DbContext
         comment.Property(item => item.OrderId).IsRequired();
         comment.Property(item => item.AuthorStaffId).IsRequired();
         comment.Property(item => item.Body).HasMaxLength(2000).IsRequired();
-        comment.Property(item => item.CreatedAt).IsRequired();
+        comment.Property(item => item.CreatedAt).HasConversion(UtcDateTimeConversions.DateTimeToText).IsRequired();
         comment.HasOne<Order>()
             .WithMany()
             .HasForeignKey(item => item.OrderId)

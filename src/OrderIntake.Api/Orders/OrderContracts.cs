@@ -108,7 +108,7 @@ public sealed record InboxItemResponse(
     LinesSnapshot Current,
     LinesSnapshot Proposed);
 
-public sealed record LinesSnapshot(IReadOnlyList<LineResponse> Lines, decimal Subtotal, decimal Total);
+public sealed record LinesSnapshot(string Currency, IReadOnlyList<LineResponse> Lines, decimal Subtotal, decimal Total);
 
 public static class OrderMapper
 {
@@ -157,8 +157,9 @@ public static class OrderMapper
         ToStaff(request.RequestedByStaffId, staff),
         request.Comment,
         request.CreatedAt,
-        new LinesSnapshot(order.Lines.OrderBy(line => line.Position).Select(ToLine).ToArray(), order.Subtotal, order.Total),
+        new LinesSnapshot(order.Currency, order.Lines.OrderBy(line => line.Position).Select(ToLine).ToArray(), order.Subtotal, order.Total),
         new LinesSnapshot(
+            request.Currency,
             request.Lines.OrderBy(line => line.Position).Select(line => new LineResponse(line.Sku, line.Name, line.Quantity, line.UnitPrice, line.LineTotal)).ToArray(),
             request.Subtotal,
             request.Total));
