@@ -92,7 +92,7 @@ The brief has no authentication, so the only protection is ASP.NET Core's built-
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **71 backend tests** (33 Domain, 8 Application, 30 API) plus the Angular unit tests below.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **74 backend tests** (34 Domain, 11 Application, 31 API) plus the Angular unit tests below.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
@@ -108,7 +108,7 @@ Time comes from an injected `TimeProvider`, so tests are deterministic.
 - **Pagination and filtering.** The list is small for a take-home. I'd add cursor pagination on `createdAt` before production.
 - **Real-time notifications.** The inbox badge refreshes when you navigate. Push (SignalR) or email can be added later.
 - **Editing orders outside the duplicate flow, tax, and multi-currency.**
-- **Concurrent-change retries:** `DbUpdateException` handling still lives in Application with an EF package reference; a production cut would move that behind Infrastructure and an application-owned `ConcurrentChangeException`.
+- **Concurrent-change retries:** `DbUpdateException` handling still lives in Application with an EF package reference and **Microsoft.Data.Sqlite** for busy/locked retries; a production cut would move that behind Infrastructure and an application-owned `ConcurrentChangeException`.
 
 ## What I'd do next in production
 

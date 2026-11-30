@@ -12,9 +12,20 @@ namespace OrderIntake.Application.Tests;
 
 public class SubmitRetryBoundTests
 {
-    [Fact]
-    public async Task Submit_AfterThreePersistentUniqueViolations_Throws409Conflict_AndExactlyThreeSaves()
+    public static TheoryData<string, Func<Exception>> PersistentSaveFailures => new()
     {
+        { "unique", ConflictCountingRepository.UniqueViolation },
+        { "busy", ConflictCountingRepository.BusyWrapped },
+        { "locked", ConflictCountingRepository.LockedBare },
+    };
+
+    [Theory]
+    [MemberData(nameof(PersistentSaveFailures))]
+    public async Task Submit_AfterThreePersistentSaveFailures_Throws409Conflict_AndExactlyThreeSaves(
+        string kind,
+        Func<Exception> failure)
+    {
+        _ = kind;
         var path = Path.Combine(Path.GetTempPath(), $"order-intake-{Guid.NewGuid():N}.db");
         try
         {
@@ -42,7 +53,7 @@ public class SubmitRetryBoundTests
 
             await using var grace = provider.CreateAsyncScope();
             var repo = (ConflictCountingRepository)grace.ServiceProvider.GetRequiredService<IOrderRepository>();
-            repo.FailSaves = true;
+            repo.FailOnSave = failure;
             var orders = grace.ServiceProvider.GetRequiredService<OrderService>();
             var ex = await Assert.ThrowsAsync<UpdateConflictException>(() =>
                 Submit.OrderAsync(orders, quantity: 2));

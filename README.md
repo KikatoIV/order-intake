@@ -75,7 +75,7 @@ cd frontend && npm test
 
 `npm test` runs Vitest once and exits. It does not need a browser.
 
-Latest counts on the review-fixes branch: **34** Domain, **9** Application, **31** API (**74** total); **27** Angular unit tests in **8** files.
+Latest counts on the review-fixes branch: **34** Domain, **11** Application, **31** API (**76** total); **27** Angular unit tests in **8** files.
 
 ## Demo
 

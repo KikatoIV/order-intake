@@ -466,6 +466,8 @@ fieldset > .btn {
 .compare .data-table td.mono {
   white-space: normal;
   overflow-wrap: anywhere;
+  hyphens: none;
+  word-break: keep-all;
 }
 
 .click-row {
@@ -637,9 +639,13 @@ fieldset {
 
 .compare {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: $space-4;
   margin-top: $space-4;
+}
+
+.compare > section {
+  overflow-x: auto;
 }
 
 .compare h3 {

@@ -11,7 +11,7 @@ internal sealed class ConflictCountingRepository : IOrderRepository
 
     public ConflictCountingRepository(IOrderRepository inner) => _inner = inner;
 
-    public bool FailSaves { get; set; }
+    public Func<Exception>? FailOnSave { get; set; }
 
     public int SaveChangesCalls { get; private set; }
 
@@ -41,10 +41,10 @@ internal sealed class ConflictCountingRepository : IOrderRepository
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
-        if (FailSaves)
+        if (FailOnSave is not null)
         {
             SaveChangesCalls++;
-            throw CreateUniqueViolation();
+            throw FailOnSave();
         }
 
         return _inner.SaveChangesAsync(cancellationToken);
@@ -61,8 +61,14 @@ internal sealed class ConflictCountingRepository : IOrderRepository
     public Task<IReadOnlyList<OrderComment>> ListCommentsAsync(Guid orderId, CancellationToken cancellationToken) =>
         _inner.ListCommentsAsync(orderId, cancellationToken);
 
-    private static DbUpdateException CreateUniqueViolation() =>
+    internal static DbUpdateException UniqueViolation() =>
         new(
             "UNIQUE constraint failed",
             new SqliteException("SQLite Error 19: 'UNIQUE constraint failed'.", 19));
+
+    internal static DbUpdateException BusyWrapped() =>
+        new("database is locked", new SqliteException("SQLite Error 5: 'database is locked'.", 5));
+
+    internal static SqliteException LockedBare() =>
+        new("SQLite Error 6: 'database table is locked'.", 6);
 }
