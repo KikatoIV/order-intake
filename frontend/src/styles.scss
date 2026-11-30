@@ -620,6 +620,7 @@ fieldset > .btn {
 
 .meta dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .notes {
@@ -1084,5 +1085,11 @@ fieldset {
 
   .order-ref-row > .field.field-narrow {
     max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .meta {
+    grid-template-columns: 1fr;
   }
 }

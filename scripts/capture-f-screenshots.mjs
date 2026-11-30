@@ -204,35 +204,72 @@ async function assertDetailBottomAboveFab(page) {
   return result;
 }
 
-async function captureDetail375Bottom(browser, orderId) {
+async function assertCustomerMetaVisible(page) {
+  const nameDd = page.locator('.detail-meta-row .meta dd').first();
+  const emailDd = page.locator('.detail-meta-row .meta dd').nth(1);
+  await nameDd.waitFor({ state: 'visible' });
+  const name = (await nameDd.textContent())?.trim() ?? '';
+  const email = (await emailDd.textContent())?.trim() ?? '';
+  if (name !== 'Detail Demo Co') {
+    throw new Error(`detail customer name expected full text, saw "${name}"`);
+  }
+  if (email !== 'detail@example.com') {
+    throw new Error(`detail customer email expected full text, saw "${email}"`);
+  }
+}
+
+async function captureDetailShots(browser, orderId) {
   await pause(5000);
-  const context = await prepContext(browser, 375);
-  const page = await context.newPage();
-  await page.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
-  await selectRep(page);
-  await assertNoBanners(page, 'detail-375-bottom (after load)');
-  await page.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
-  const lineCount = await page.locator('table.data-table tbody tr').count();
+
+  const context375 = await prepContext(browser, 375);
+  const page375 = await context375.newPage();
+  await page375.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
+  await selectRep(page375);
+  await assertNoBanners(page375, 'detail shots (after load)');
+  await page375.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
+  const lineCount = await page375.locator('table.data-table tbody tr').count();
   if (lineCount < 3) {
     throw new Error(`detail page expected at least 3 lines, saw ${lineCount}`);
   }
-  await page.waitForSelector('.totals');
-  await page.waitForSelector('form.comment-form');
-  const fab = page.locator('.fab-create');
-  await fab.waitFor({ state: 'visible' });
-
-  await waitForScrollSettle(page);
-  const clearance = await assertDetailBottomAboveFab(page);
-
+  await page375.waitForSelector('.detail-meta-row .meta');
+  const customerPanel = page375.locator('.detail-meta-row section.panel').first();
+  await customerPanel.scrollIntoViewIfNeeded();
   await pause(500);
-  await assertNoBanners(page, 'detail-375-bottom (before capture)');
+  await assertCustomerMetaVisible(page375);
+  await assertNoBanners(page375, 'detail-375-top (before capture)');
+  const topFile = path.join(ARTIFACTS, 'detail-375-top.png');
+  await page375.screenshot({ path: topFile, fullPage: false });
+  console.log('wrote', topFile);
+
+  await page375.waitForSelector('form.comment-form');
+  await page375.locator('.fab-create').waitFor({ state: 'visible' });
+  await waitForScrollSettle(page375);
+  const clearance = await assertDetailBottomAboveFab(page375);
+  await pause(500);
+  await assertNoBanners(page375, 'detail-375-bottom (before capture)');
   const viewportFile = path.join(ARTIFACTS, 'detail-375-bottom.png');
-  await page.screenshot({ path: viewportFile, fullPage: false });
+  await page375.screenshot({ path: viewportFile, fullPage: false });
   console.log('wrote', viewportFile);
   const fullFile = path.join(ARTIFACTS, 'detail-375-bottom-full.png');
-  await page.screenshot({ path: fullFile, fullPage: true });
+  await page375.screenshot({ path: fullFile, fullPage: true });
   console.log('wrote', fullFile);
-  await context.close();
+  await context375.close();
+
+  await pause();
+  const context1440 = await prepContext(browser, 1440);
+  const page1440 = await context1440.newPage();
+  await page1440.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
+  await selectRep(page1440);
+  await assertNoBanners(page1440, 'detail-1440 (after load)');
+  await page1440.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
+  await assertCustomerMetaVisible(page1440);
+  await pause(500);
+  await assertNoBanners(page1440, 'detail-1440 (before capture)');
+  const detail1440File = path.join(ARTIFACTS, 'detail-1440.png');
+  await page1440.screenshot({ path: detail1440File, fullPage: true });
+  console.log('wrote', detail1440File);
+  await context1440.close();
+
   return clearance;
 }
 
@@ -244,7 +281,7 @@ async function main() {
   if (process.env.SCREENSHOT_DETAIL_ONLY === '1') {
     const browser = await chromium.launch();
     const orderId = process.env.DETAIL_ORDER_ID ?? (await seedScreenshotData());
-    await captureDetail375Bottom(browser, orderId);
+    await captureDetailShots(browser, orderId);
     await browser.close();
     return;
   }
@@ -323,7 +360,7 @@ async function main() {
     await pause(3000);
   }
 
-  await captureDetail375Bottom(browser, detailOrderId);
+  await captureDetailShots(browser, detailOrderId);
   await browser.close();
 }
 
