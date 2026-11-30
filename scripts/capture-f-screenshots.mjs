@@ -135,6 +135,75 @@ async function shot(page, name, width, ready) {
   await pause();
 }
 
+const FAB_CLEARANCE_PX = 16;
+
+async function waitForScrollSettle(page) {
+  await page.evaluate(async () => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    let lastY = -1;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const y = window.scrollY;
+      const maxY = document.documentElement.scrollHeight - window.innerHeight;
+      if (Math.abs(y - lastY) < 0.5 && (maxY <= 0 || y >= maxY - 1)) {
+        return;
+      }
+      lastY = y;
+    }
+  });
+  await pause(400);
+}
+
+async function assertDetailBottomAboveFab(page) {
+  const result = await page.evaluate((gap) => {
+    const fabEl = document.querySelector('.fab-create');
+    const main = document.querySelector('#content');
+    if (!(fabEl instanceof HTMLElement && main instanceof HTMLElement)) {
+      return { ok: false, reason: 'missing fab or #content' };
+    }
+    const blocks = main.querySelectorAll(
+      'p.back, .page-head, .actions, section.panel, section.section, form.comment-form',
+    );
+    let lastEl = null;
+    let docBottom = -Infinity;
+    for (const el of blocks) {
+      if (!(el instanceof HTMLElement)) {
+        continue;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0 || rect.width <= 0) {
+        continue;
+      }
+      const bottom = rect.bottom + window.scrollY;
+      if (bottom > docBottom) {
+        docBottom = bottom;
+        lastEl = el;
+      }
+    }
+    if (!lastEl) {
+      return { ok: false, reason: 'no page content blocks found' };
+    }
+    const lastRect = lastEl.getBoundingClientRect();
+    const fabRect = fabEl.getBoundingClientRect();
+    const limit = fabRect.top - gap;
+    const ok = lastRect.bottom <= limit + 0.5;
+    return {
+      ok,
+      lastTag: lastEl.tagName,
+      lastClass: lastEl.className,
+      lastBottom: lastRect.bottom,
+      fabTop: fabRect.top,
+      limit,
+      gap,
+    };
+  }, FAB_CLEARANCE_PX);
+  if (!result.ok) {
+    throw new Error(`detail-375-bottom FAB clearance: ${JSON.stringify(result)}`);
+  }
+  console.log('detail-375-bottom FAB clearance:', result);
+  return result;
+}
+
 async function captureDetail375Bottom(browser, orderId) {
   await pause(5000);
   const context = await prepContext(browser, 375);
@@ -148,51 +217,23 @@ async function captureDetail375Bottom(browser, orderId) {
     throw new Error(`detail page expected at least 3 lines, saw ${lineCount}`);
   }
   await page.waitForSelector('.totals');
+  await page.waitForSelector('form.comment-form');
   const fab = page.locator('.fab-create');
   await fab.waitFor({ state: 'visible' });
-  const lastSku = page.locator('table.data-table tbody tr').last().locator('td').first();
-  const totals = page.locator('.panel .totals');
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await pause(300);
-  await totals.scrollIntoViewIfNeeded();
-  await pause(400);
-  let framed = false;
-  for (let attempt = 0; attempt < 24; attempt++) {
-    framed = await page.evaluate(() => {
-      const lastRow = document.querySelector('table.data-table tbody tr:last-child');
-      const totalsEl = document.querySelector('.panel .totals');
-      const fabEl = document.querySelector('.fab-create');
-      if (!(lastRow instanceof HTMLElement && totalsEl instanceof HTMLElement && fabEl instanceof HTMLElement)) {
-        return false;
-      }
-      const lastRowBox = lastRow.getBoundingClientRect();
-      const totalsBox = totalsEl.getBoundingClientRect();
-      const fabBox = fabEl.getBoundingClientRect();
-      const gap = 8;
-      const aboveFab = totalsBox.bottom <= fabBox.top - gap;
-      const rowInView = lastRowBox.top >= 0 && lastRowBox.bottom <= totalsBox.top + 4;
-      const totalsInView = totalsBox.top >= 0;
-      return aboveFab && rowInView && totalsInView;
-    });
-    if (framed) {
-      break;
-    }
-    await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.35));
-    await pause(250);
-  }
-  if (!framed) {
-    throw new Error('detail-375-bottom: could not frame last line, totals, and FAB');
-  }
-  const skuText = await lastSku.textContent();
-  if (!skuText?.includes('CAP-ADJ')) {
-    throw new Error(`detail-375-bottom: expected third line SKU, saw ${skuText}`);
-  }
+
+  await waitForScrollSettle(page);
+  const clearance = await assertDetailBottomAboveFab(page);
+
   await pause(500);
   await assertNoBanners(page, 'detail-375-bottom (before capture)');
-  const file = path.join(ARTIFACTS, 'detail-375-bottom.png');
-  await page.screenshot({ path: file, fullPage: false });
-  console.log('wrote', file);
+  const viewportFile = path.join(ARTIFACTS, 'detail-375-bottom.png');
+  await page.screenshot({ path: viewportFile, fullPage: false });
+  console.log('wrote', viewportFile);
+  const fullFile = path.join(ARTIFACTS, 'detail-375-bottom-full.png');
+  await page.screenshot({ path: fullFile, fullPage: true });
+  console.log('wrote', fullFile);
   await context.close();
+  return clearance;
 }
 
 async function main() {
