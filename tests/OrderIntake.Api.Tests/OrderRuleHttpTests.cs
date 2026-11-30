@@ -2,10 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using OrderIntake.Api.Tests.Support;
 using OrderIntake.Domain.Staffing;
+using OrderIntake.Infrastructure.Persistence;
 
 namespace OrderIntake.Api.Tests;
 
@@ -166,4 +168,24 @@ public class OrderRuleHttpTests : IClassFixture<OrderApiFactory>
     private sealed record OrderTotal(decimal Total);
     private sealed record InboxItem(LinesSnapshot Current, LinesSnapshot Proposed);
     private sealed record LinesSnapshot(string Currency, decimal Subtotal, decimal Total);
+
+    [Fact]
+    public async Task CreatedOrder_PersistsUtcTimestamps_ReadableFromNewDbContextAndJson()
+    {
+        var client = Client(StaffIds.Ada);
+        var externalRef = "PO-UTC-" + Guid.NewGuid().ToString("N")[..8];
+        var created = await client.PostAsJsonAsync("/api/orders", Payload(externalRef, 1), Json);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var orderId = (await created.Content.ReadFromJsonAsync<CreatedEnvelope>(Json))!.Order.Id;
+
+        var json = await client.GetStringAsync($"/api/orders/{orderId}");
+        Assert.Matches("\"createdAt\":\"[^\"]+Z\"", json);
+        Assert.Matches("\"updatedAt\":\"[^\"]+Z\"", json);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
+        var order = await db.Orders.AsNoTracking().SingleAsync(order => order.Id == orderId);
+        Assert.Equal(DateTimeKind.Utc, order.CreatedAt.Kind);
+        Assert.Equal(DateTimeKind.Utc, order.UpdatedAt.Kind);
+    }
 }

@@ -11,7 +11,7 @@ There is no login. The header rep switcher sends `X-Staff-Id`. Design notes are 
 
 Nothing else. The first start creates `src/OrderIntake.Api/orders.db`.
 
-To reset local data, stop the API, then delete `src/OrderIntake.Api/orders.db` and any `orders.db-wal` / `orders.db-shm` beside it.
+To reset local data, stop the API, then delete `src/OrderIntake.Api/orders.db` and any `orders.db-wal` / `orders.db-shm` beside it. Delete any existing database after pulling timestamp-format changes — old files store timestamps differently.
 
 ## Quick start
 
@@ -94,7 +94,7 @@ Writes need `X-Staff-Id`. So does `GET /api/inbox`. Other reads do not. A missin
 | --- | --- | --- | --- |
 | GET | `/api/staff` | Seeded sales reps | 200 |
 | POST | `/api/orders` | Create, replay, owner update, or request an update | 201 created, 200 existing or updated, 202 update requested, 400, 409 (`existingOrderId` when not Pending) |
-| GET | `/api/orders` | List orders (`createdAt` desc, then `rowid`) | 200 |
+| GET | `/api/orders` | List orders (`createdAt` desc, then `Id`) | 200 |
 | GET | `/api/orders/{id}` | One order | 200, 404 |
 | POST | `/api/orders/{id}/status` | Change status. The same status again is a no-op | 200, 404, 409 |
 | GET | `/api/inbox` | Pending update requests on orders the current rep created | 200, 400 |
@@ -104,7 +104,7 @@ Writes need `X-Staff-Id`. So does `GET /api/inbox`. Other reads do not. A missin
 | GET | `/api/orders/{id}/comments` | Comments, oldest first | 200, 404 |
 | POST | `/api/orders/{id}/comments` | Add a comment. Body `{ "body": "..." }` | 201, 400, 404 |
 
-Rate limits default to 60 reads and 20 writes per minute per client IP (`RateLimiting:ReadsPerMinute` / `RateLimiting:WritesPerMinute` in configuration). Over the limit is `429` with `Retry-After: 60`. Line quantity is capped at 1,000,000 and unit price at 1,000,000,000 (`400` when exceeded).
+Rate limits default to 60 reads and 20 writes per minute per client IP. Override defaults in `src/OrderIntake.Api/appsettings.json` under `RateLimiting:ReadsPerMinute` and `RateLimiting:WritesPerMinute`. Over the limit is `429` with `Retry-After: 60`. Line quantity is capped at 1,000,000 and unit price at 1,000,000,000 (`400` when exceeded).
 
 ## Seeded reps
 
