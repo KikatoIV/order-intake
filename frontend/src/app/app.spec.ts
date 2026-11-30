@@ -119,6 +119,39 @@ describe('shell', () => {
     http.verify();
   });
 
+  it('on first visit with no stored rep, the sales rep picker opens in a labelled modal', async () => {
+    const fixture = await start(null);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush([ada]);
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('.rep-slot--modal[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#staff-modal-title')?.textContent).toContain(
+      'Choose your sales rep',
+    );
+    http.verify();
+  });
+
+  it('after the first rep is chosen, the modal closes and there is no header New order button', async () => {
+    const fixture = await start(null);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/staff').flush([ada]);
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('#sales-rep') as HTMLSelectElement;
+    select.value = 's1';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    http.expectOne('/api/inbox').flush([]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.rep-slot--modal')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.nav-primary a[href="/orders/new"]')).toBeNull();
+    http.verify();
+  });
+
   it('when the staff load fails, the stored id is cleared and is not sent', async () => {
     const fixture = await start('s1');
     const http = TestBed.inject(HttpTestingController);

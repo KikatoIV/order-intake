@@ -11,6 +11,7 @@ import { formatMoney } from './money';
   selector: 'app-order-list',
   imports: [DatePipe, RouterLink],
   templateUrl: './order-list.html',
+  host: { class: 'orders-route' },
 })
 export class OrderList {
   private readonly api = inject(OrdersApi);

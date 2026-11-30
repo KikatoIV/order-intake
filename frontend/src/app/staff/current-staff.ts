@@ -6,6 +6,7 @@ import { toApiError } from '../api/api-error';
 import { Staff } from '../models/order';
 
 const STORAGE_KEY = 'order-intake.staff-id';
+const ONBOARDED_KEY = 'order-intake.staff-onboarded';
 
 @Injectable({ providedIn: 'root' })
 export class CurrentStaff {
@@ -13,6 +14,7 @@ export class CurrentStaff {
 
   readonly staff = signal<Staff[]>([]);
   readonly staffId = signal<string | null>(readStoredStaffId());
+  readonly staffOnboarded = signal(readStaffOnboarded());
   readonly loaded = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly selected = computed(
@@ -46,12 +48,25 @@ export class CurrentStaff {
     try {
       if (id) {
         localStorage.setItem(STORAGE_KEY, id);
+        this.staffOnboarded.set(true);
+        localStorage.setItem(ONBOARDED_KEY, '1');
       } else {
         localStorage.removeItem(STORAGE_KEY);
       }
     } catch {
       // The header still uses the in-memory signal for this tab.
     }
+  }
+}
+
+function readStaffOnboarded(): boolean {
+  try {
+    if (localStorage.getItem(STORAGE_KEY)) {
+      return true;
+    }
+    return localStorage.getItem(ONBOARDED_KEY) === '1';
+  } catch {
+    return false;
   }
 }
 
