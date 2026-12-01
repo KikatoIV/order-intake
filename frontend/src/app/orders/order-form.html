@@ -376,10 +376,13 @@
         required
         maxlength="64"
         autocomplete="off"
+        (input)="onExternalRefInput()"
         [attr.aria-invalid]="invalid('externalRef') ? true : null"
         [attr.aria-describedby]="describedBy('externalRef', 'externalRef-hint', 'externalRef-error')"
       />
-      <p class="hint" id="externalRef-hint">Unique for this customer. 64 characters max.</p>
+      <p class="hint" id="externalRef-hint">
+        Suggested from customer and date. Use the client's PO number if they have one.
+      </p>
       @if (invalid('externalRef')) {
         <p class="field-error" id="externalRef-error">{{ errorText('externalRef') }}</p>
       }
@@ -387,21 +390,18 @@
 
     <div class="field field-narrow" [class.field-invalid]="invalid('currency')">
       <label for="currency">Currency</label>
-      <input
+      <select
         id="currency"
-        type="text"
         name="currency"
         formControlName="currency"
         required
-        maxlength="3"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder="GBP"
-        (input)="onCurrencyInput($event)"
         [attr.aria-invalid]="invalid('currency') ? true : null"
-        [attr.aria-describedby]="describedBy('currency', 'currency-hint', 'currency-error')"
-      />
-      <p class="hint" id="currency-hint">Three uppercase letters, such as GBP.</p>
+        [attr.aria-describedby]="invalid('currency') ? 'currency-error' : null"
+      >
+        @for (code of currencies; track code) {
+          <option [value]="code">{{ code }}</option>
+        }
+      </select>
       @if (invalid('currency')) {
         <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
       }

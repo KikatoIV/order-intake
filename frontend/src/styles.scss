@@ -209,7 +209,8 @@ a:hover {
 
 .rep select,
 .field textarea,
-.field input {
+.field input,
+.field select {
   font: inherit;
 }
 
@@ -650,6 +651,20 @@ fieldset > .btn {
   font-weight: 700;
 }
 
+.lines-card .data-table tbody tr:last-child td {
+  border-bottom: 1px solid $color-border;
+}
+
+.lines-card .totals {
+  width: max-content;
+  max-width: calc(100% - 2 * $space-4);
+  margin: $space-4 $space-4 $space-5 auto;
+  padding: $space-3 $space-4;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  background: $color-bg;
+}
+
 form.form,
 .form {
   display: flex;
@@ -691,7 +706,8 @@ fieldset {
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   width: 100%;
   min-height: 2.5rem;
   padding: $space-2 $space-3;
@@ -709,7 +725,8 @@ fieldset {
 }
 
 .field-invalid input,
-.field-invalid textarea {
+.field-invalid textarea,
+.field-invalid select {
   border-color: $color-danger;
 }
 
@@ -965,10 +982,20 @@ fieldset {
   margin: 0 0 $space-3;
 }
 
+.detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+}
+
 .detail-meta-row {
   display: grid;
+  align-items: start;
   gap: $space-4;
-  margin-top: $space-4;
+}
+
+.detail-meta-row > .section + .section {
+  margin-top: 0;
 }
 
 .order-ref-row {
@@ -1038,6 +1065,14 @@ fieldset {
 
   .data-table tbody tr:last-child {
     border-bottom: 0;
+  }
+
+  .lines-card .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .lines-card .data-table tbody tr:last-child {
+    border-bottom: 1px solid $color-border;
   }
 
   .data-table td {

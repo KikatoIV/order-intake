@@ -75,15 +75,15 @@ cd frontend && npm test
 
 `npm test` runs Vitest once and exits. It does not need a browser.
 
-Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **65** Angular unit tests in **12** files.
+Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **71** Angular unit tests in **12** files.
 
 Brief (f) Playwright screenshots (`scripts/capture-f-screenshots.mjs`, API + UI running) land in `/opt/cursor/artifacts` as `f-<state>-<1440|375>.png`.
 
 ## Demo
 
 1. Open http://localhost:4200. On first visit, choose Ada Okonkwo in the centred sales-rep modal (later visits use the header picker).
-2. Create an order with external reference `PO-1001`. The result is created.
-3. Submit the same order again. The message says the order already exists and nothing changes.
+2. Create an order and replace the suggested external ref with `PO-1001`. The result is created.
+3. Open New order again, enter the same customer and lines, replace the suggestion with `PO-1001` and submit. The message says the order already exists and nothing changes.
 4. Switch to Grace Mensah. Submit `PO-1001` again with a different quantity. The message says the changes were sent to Ada Okonkwo for review. The order itself is unchanged.
 5. Switch back to Ada. Open the inbox from the badge. The current lines and the proposed lines are side by side. Accept the request. The new quantity is now the order.
 6. While that order is still Pending, try to set the status to Fulfilled. That is refused: Pending can only go to Confirmed or Cancelled.
