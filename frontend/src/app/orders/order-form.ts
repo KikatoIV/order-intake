@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, inject, OnDestroy, signal, viewChild } from '@angular/core';
 import {
   AbstractControl,
   FormArray,
@@ -14,9 +14,20 @@ import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ApiError, applyFieldErrors, errorMessage } from '../api/api-error';
 import { OrdersApi } from '../api/orders-api';
-import { CreateOrderRequest } from '../models/order';
+import { CreateOrderRequest, Order } from '../models/order';
 import { CurrentStaff } from '../staff/current-staff';
+import { generateCustomerId } from './customer-id';
+import { debounceMs } from './debounce';
 import { formatMoney, hasAtMostTwoDecimalPlaces, previewTotals } from './money';
+import {
+  CatalogCustomer,
+  CatalogLine,
+  customerSuggestionCatalog,
+  findCustomerByEmail,
+  findOrderByCustomerAndRef,
+  lineSuggestionCatalog,
+} from './order-catalog';
+import { fuzzyTopN } from './fuzzy-match';
 
 interface LineControls {
   sku: FormControl<string>;
@@ -38,12 +49,22 @@ interface OrderControls {
   lines: FormArray<FormGroup<LineControls>>;
 }
 
+type CustomerMode = 'search' | 'picked' | 'new';
+
+interface LineSuggestState {
+  open: boolean;
+  items: CatalogLine[];
+  highlight: number;
+  hoverPreview: CatalogLine | null;
+  anchor: 'sku' | 'name';
+}
+
 @Component({
   selector: 'app-order-form',
   imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './order-form.html',
 })
-export class OrderForm {
+export class OrderForm implements OnDestroy {
   private readonly api = inject(OrdersApi);
   private readonly staff = inject(CurrentStaff);
   private readonly router = inject(Router);
@@ -61,6 +82,16 @@ export class OrderForm {
   protected readonly existingOrderId = signal<string | null>(null);
   protected readonly unmatched = signal<string[]>([]);
   protected readonly formatMoney = formatMoney;
+
+  protected readonly orders = signal<readonly Order[]>([]);
+  protected readonly customerSearch = signal('');
+  protected readonly customerSuggestions = signal<CatalogCustomer[]>([]);
+  protected readonly customerMode = signal<CustomerMode>('search');
+  protected readonly customerSuggestOpen = signal(false);
+  protected readonly customerHighlight = signal(0);
+  protected readonly emailReuse = signal<CatalogCustomer | null>(null);
+
+  protected readonly lineSuggest = signal<Record<number, LineSuggestState>>({});
 
   protected readonly form: FormGroup<OrderControls> = this.formBuilder.group({
     externalRef: this.formBuilder.nonNullable.control('', requiredTrimmed(64)),
@@ -83,15 +114,234 @@ export class OrderForm {
     duplicateSkuFlags(this.draft().lines.map((line) => line.sku)),
   );
 
+  protected readonly catalogCustomers = computed(() => customerSuggestionCatalog(this.orders()));
+  protected readonly catalogLines = computed(() => lineSuggestionCatalog(this.orders()));
+
+  protected readonly showChangeComment = computed(() => {
+    const draft = this.draft();
+    const customerId = draft.customer.id.trim();
+    const ref = draft.externalRef.trim();
+    return !!findOrderByCustomerAndRef(this.orders(), customerId, ref);
+  });
+
+  private readonly debouncedCustomerSearch = debounceMs((query: string) => {
+    const items = this.catalogCustomers();
+  const matches = fuzzyTopN(
+      query,
+      items,
+      (c) => `${c.name} ${c.email}`,
+      5,
+    );
+    this.customerSuggestions.set(matches);
+    this.customerSuggestOpen.set(query.trim().length > 0 && matches.length > 0);
+    this.customerHighlight.set(0);
+  }, 250);
+
+  private readonly debouncedLineSearch = debounceMs(
+    (rowKey: number, query: string, anchor: 'sku' | 'name') => {
+      const items = this.catalogLines();
+      const matches = fuzzyTopN(
+        query,
+        items,
+        (line) => `${line.sku} ${line.name}`,
+        5,
+      );
+      const prev = this.lineSuggest();
+      this.lineSuggest.set({
+        ...prev,
+        [rowKey]: {
+          open: query.trim().length > 0 && matches.length > 0,
+          items: matches,
+          highlight: 0,
+          hoverPreview: prev[rowKey]?.hoverPreview ?? null,
+          anchor,
+        },
+      });
+    },
+    250,
+  );
+
   constructor() {
     this.title.setTitle('New order · Order intake');
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.draft.set(this.form.getRawValue());
+      this.refreshEmailReuse();
     });
+    this.api.list().pipe(takeUntilDestroyed()).subscribe({
+      next: (orders) => this.orders.set(orders),
+      error: () => this.orders.set([]),
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.debouncedCustomerSearch.cancel();
+    this.debouncedLineSearch.cancel();
   }
 
   protected get lines(): FormArray<FormGroup<LineControls>> {
     return this.form.controls.lines;
+  }
+
+  protected onCustomerSearchInput(event: Event): void {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) {
+      return;
+    }
+    const value = input.value;
+    this.customerSearch.set(value);
+    if (this.customerMode() === 'picked') {
+      return;
+    }
+    this.debouncedCustomerSearch(value);
+  }
+
+  protected onCustomerSearchKeydown(event: KeyboardEvent): void {
+    if (!this.customerSuggestOpen()) {
+      return;
+    }
+    const items = this.customerSuggestions();
+    if (items.length === 0) {
+      return;
+    }
+  let highlight = this.customerHighlight();
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      highlight = (highlight + 1) % items.length;
+      this.customerHighlight.set(highlight);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      highlight = (highlight - 1 + items.length) % items.length;
+      this.customerHighlight.set(highlight);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      this.pickCustomer(items[highlight]);
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      this.customerSuggestOpen.set(false);
+    }
+  }
+
+  protected onCustomerComboboxFocusOut(event: FocusEvent): void {
+    if (!this.comboboxKeepsFocus(event)) {
+      this.customerSuggestOpen.set(false);
+    }
+  }
+
+  protected pickCustomer(customer: CatalogCustomer): void {
+    this.form.controls.customer.setValue({
+      id: customer.id,
+      name: customer.name,
+      email: customer.email,
+    });
+    this.customerMode.set('picked');
+    this.customerSearch.set(`${customer.name} (${customer.email})`);
+    this.customerSuggestOpen.set(false);
+    this.setCustomerFieldsDisabled(true);
+    this.emailReuse.set(null);
+  }
+
+  protected clearCustomerPick(): void {
+    this.customerMode.set('search');
+    this.customerSearch.set('');
+    this.form.controls.customer.setValue({ id: '', name: '', email: '' });
+    this.setCustomerFieldsDisabled(false);
+    this.customerSuggestions.set([]);
+    this.customerSuggestOpen.set(false);
+    this.emailReuse.set(null);
+  }
+
+  protected startNewCustomer(): void {
+    const id = generateCustomerId();
+    this.form.controls.customer.setValue({ id, name: '', email: '' });
+    this.customerMode.set('new');
+    this.customerSearch.set('');
+    this.customerSuggestOpen.set(false);
+    this.setCustomerFieldsDisabled(false);
+    this.refreshEmailReuse();
+  }
+
+  protected useEmailReuse(): void {
+    const reuse = this.emailReuse();
+    if (!reuse) {
+      return;
+    }
+    this.pickCustomer(reuse);
+  }
+
+  protected onLineInput(rowKey: number, anchor: 'sku' | 'name', event: Event): void {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) {
+      return;
+    }
+    this.debouncedLineSearch(rowKey, input.value, anchor);
+  }
+
+  protected onLineKeydown(rowKey: number, index: number, event: KeyboardEvent): void {
+    const state = this.lineSuggest()[rowKey];
+    if (!state?.open || state.items.length === 0) {
+      return;
+    }
+    let highlight = state.highlight;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      highlight = (highlight + 1) % state.items.length;
+      this.patchLineSuggest(rowKey, { highlight });
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      highlight = (highlight - 1 + state.items.length) % state.items.length;
+      this.patchLineSuggest(rowKey, { highlight });
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      this.applyLineCatalog(rowKey, index, state.items[highlight]);
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      this.closeLineSuggest(rowKey);
+    }
+  }
+
+  protected onLineComboboxFocusOut(rowKey: number, event: FocusEvent): void {
+    if (!this.comboboxKeepsFocus(event)) {
+      this.closeLineSuggest(rowKey);
+    }
+  }
+
+  protected onLineSuggestHover(rowKey: number, line: CatalogLine): void {
+    this.patchLineSuggest(rowKey, { hoverPreview: line });
+  }
+
+  protected onLineSuggestLeave(rowKey: number): void {
+    this.patchLineSuggest(rowKey, { hoverPreview: null });
+  }
+
+  protected applyLineCatalog(rowKey: number, index: number, line: CatalogLine): void {
+    const group = this.lines.at(index);
+    group.controls.sku.setValue(line.sku);
+    group.controls.name.setValue(line.name);
+    group.controls.unitPrice.setValue(line.unitPrice);
+    this.closeLineSuggest(rowKey);
+  }
+
+  protected lineHoverPreview(rowKey: number): CatalogLine | null {
+    return this.lineSuggest()[rowKey]?.hoverPreview ?? null;
+  }
+
+  protected lineHoverPreviewTitle(rowKey: number): string | null {
+    const hover = this.lineHoverPreview(rowKey);
+    if (!hover) {
+      return null;
+    }
+    const currency = this.form.controls.currency.value || '—';
+    return `Preview: ${hover.sku} · ${hover.name} · ${this.formatMoney(hover.unitPrice, currency)}`;
+  }
+
+  protected lineSuggestions(rowKey: number): CatalogLine[] {
+    return this.lineSuggest()[rowKey]?.items ?? [];
+  }
+
+  protected lineSuggestOpen(rowKey: number): boolean {
+    return this.lineSuggest()[rowKey]?.open ?? false;
+  }
+
+  protected lineSuggestHighlight(rowKey: number): number {
+    return this.lineSuggest()[rowKey]?.highlight ?? 0;
   }
 
   protected addLine(): void {
@@ -101,8 +351,13 @@ export class OrderForm {
   }
 
   protected removeLine(index: number): void {
+    const control = this.lines.at(index);
+    const rowKey = this.lineKey(control);
     this.lines.removeAt(index);
     this.lines.markAsTouched();
+    const prev = { ...this.lineSuggest() };
+    delete prev[rowKey];
+    this.lineSuggest.set(prev);
   }
 
   protected lineKey(control: AbstractControl): number {
@@ -210,6 +465,13 @@ export class OrderForm {
       return;
     }
 
+    if (this.customerMode() === 'search') {
+      this.attempted.set(true);
+      this.formError.set('Pick an existing customer or add a new one.');
+      this.focusAlert();
+      return;
+    }
+
     if (this.form.invalid) {
       this.attempted.set(true);
       this.form.markAllAsTouched();
@@ -255,6 +517,53 @@ export class OrderForm {
         this.showServerError(error);
       },
     });
+  }
+
+  private refreshEmailReuse(): void {
+    if (this.customerMode() !== 'new') {
+      this.emailReuse.set(null);
+      return;
+    }
+    const email = this.form.controls.customer.controls.email.value;
+    const match = findCustomerByEmail(this.catalogCustomers(), email);
+    const currentId = this.form.controls.customer.controls.id.value.trim();
+    if (match && match.id.trim() !== currentId) {
+      this.emailReuse.set(match);
+    } else {
+      this.emailReuse.set(null);
+    }
+  }
+
+  private setCustomerFieldsDisabled(disabled: boolean): void {
+    const action = disabled ? 'disable' : 'enable';
+    this.form.controls.customer.controls.id[action]({ emitEvent: false });
+    this.form.controls.customer.controls.name[action]({ emitEvent: false });
+    this.form.controls.customer.controls.email[action]({ emitEvent: false });
+  }
+
+  private comboboxKeepsFocus(event: FocusEvent): boolean {
+    const root = event.currentTarget;
+    if (!(root instanceof HTMLElement)) {
+      return false;
+    }
+    const next = event.relatedTarget;
+    return next instanceof Node && root.contains(next);
+  }
+
+  private patchLineSuggest(rowKey: number, patch: Partial<LineSuggestState>): void {
+    const prev = this.lineSuggest();
+    const current = prev[rowKey] ?? {
+      open: false,
+      items: [],
+      highlight: 0,
+      hoverPreview: null,
+      anchor: 'sku' as const,
+    };
+    this.lineSuggest.set({ ...prev, [rowKey]: { ...current, ...patch } });
+  }
+
+  private closeLineSuggest(rowKey: number): void {
+    this.patchLineSuggest(rowKey, { open: false, hoverPreview: null, items: [] });
   }
 
   private showServerError(error: ApiError): void {

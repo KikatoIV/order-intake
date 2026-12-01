@@ -620,6 +620,7 @@ fieldset > .btn {
 
 .meta dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .notes {
@@ -725,6 +726,157 @@ fieldset {
   align-items: start;
   padding-top: $space-4;
   border-top: 1px solid $color-border;
+}
+
+.line-card {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.9fr) minmax(8rem, 1.4fr) 6.5rem 8rem 7.5rem auto;
+  gap: $space-3;
+  align-items: start;
+  padding: $space-4;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  background: $color-bg;
+}
+
+.line-card + .line-card {
+  margin-top: $space-3;
+}
+
+.line-preview-slot {
+  min-height: $space-5;
+  margin: 0;
+  padding-top: $space-1;
+  color: $color-muted;
+  font-size: $text-sm;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.line-sku-combobox .suggest-list {
+  margin-bottom: 0;
+}
+
+.line-remove {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: flex-end;
+}
+
+.btn-icon {
+  min-width: 2.5rem;
+  padding: 0;
+  font-size: $text-xl;
+  line-height: 1;
+}
+
+.btn-linkish {
+  align-self: flex-start;
+  min-height: auto;
+  padding: $space-1 0;
+  border: 0;
+  background: transparent;
+  color: $color-accent;
+  font-weight: 600;
+}
+
+.btn-linkish:hover {
+  background: transparent;
+  color: $color-accent-hover;
+}
+
+.combobox {
+  position: relative;
+}
+
+.suggest-list {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% - #{$space-1});
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: $space-1 0;
+  list-style: none;
+  max-height: 14rem;
+  overflow: auto;
+  border: 1px solid $color-border-strong;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  box-shadow: 0 $space-2 $space-4 rgb(34 30 26 / 0.12);
+}
+
+.suggest-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: $space-2 $space-3;
+  cursor: pointer;
+}
+
+.suggest-list li.suggest-active,
+.suggest-list li:hover {
+  background: $color-hover;
+}
+
+.suggest-primary {
+  font-weight: 600;
+}
+
+.suggest-secondary {
+  color: $color-muted;
+  font-size: $text-sm;
+  overflow-wrap: anywhere;
+}
+
+.picked-customer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  padding: $space-4;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  background: $color-bg;
+}
+
+.picked-label {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  min-width: 0;
+
+  span {
+    overflow-wrap: anywhere;
+  }
+}
+
+.email-reuse {
+  margin: 0;
+  color: $color-warning;
+  font-size: $text-sm;
+}
+
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  padding: $space-5;
+  border: 1px solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface;
+}
+
+.summary-card .preview {
+  padding-top: $space-2;
+  border-top: 1px solid $color-border;
+}
+
+.summary-card .btn-primary {
+  align-self: flex-start;
 }
 
 .line-total,
@@ -863,8 +1015,15 @@ fieldset {
     flex-direction: column;
   }
 
-  .line {
+  .line,
+  .line-card {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .line-remove {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: flex-end;
   }
 
   .data-table thead {
@@ -909,6 +1068,12 @@ fieldset {
   }
 }
 
+@media (max-width: 480px) {
+  .line-card {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (min-width: 861px) {
   .detail-meta-row {
     grid-template-columns: 1fr 1fr;
@@ -925,5 +1090,11 @@ fieldset {
 
   .order-ref-row > .field.field-narrow {
     max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .meta {
+    grid-template-columns: 1fr;
   }
 }

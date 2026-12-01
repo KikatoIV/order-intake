@@ -30,113 +30,140 @@
 }
 
 <form class="panel form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <div class="order-ref-row">
-    <div class="field" [class.field-invalid]="invalid('externalRef')">
-    <label for="externalRef">External ref</label>
-    <input
-      id="externalRef"
-      type="text"
-      name="externalRef"
-      formControlName="externalRef"
-      required
-      maxlength="64"
-      autocomplete="off"
-      [attr.aria-invalid]="invalid('externalRef') ? true : null"
-      [attr.aria-describedby]="describedBy('externalRef', 'externalRef-hint', 'externalRef-error')"
-    />
-    <p class="hint" id="externalRef-hint">Unique for this customer. 64 characters max.</p>
-    @if (invalid('externalRef')) {
-      <p class="field-error" id="externalRef-error">{{ errorText('externalRef') }}</p>
-    }
-    </div>
-
-    <div class="field field-narrow" [class.field-invalid]="invalid('currency')">
-    <label for="currency">Currency</label>
-    <input
-      id="currency"
-      type="text"
-      name="currency"
-      formControlName="currency"
-      required
-      maxlength="3"
-      autocomplete="off"
-      spellcheck="false"
-      placeholder="GBP"
-      (input)="onCurrencyInput($event)"
-      [attr.aria-invalid]="invalid('currency') ? true : null"
-      [attr.aria-describedby]="describedBy('currency', 'currency-hint', 'currency-error')"
-    />
-    <p class="hint" id="currency-hint">Three uppercase letters, such as GBP.</p>
-    @if (invalid('currency')) {
-      <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
-    }
-    </div>
-  </div>
-
-  <fieldset>
+  <fieldset class="customer-section">
     <legend>Customer</legend>
-    <div class="customer-grid" formGroupName="customer">
-      <div class="field" [class.field-invalid]="invalid('customer.id')">
-        <label for="customer-id">Customer id</label>
+    @if (customerMode() === 'search') {
+      <div
+        class="field combobox"
+        [class.field-invalid]="attempted() && customerMode() === 'search'"
+        (focusout)="onCustomerComboboxFocusOut($event)"
+      >
+        <label for="customer-search">Search customer</label>
         <input
-          id="customer-id"
+          id="customer-search"
           type="text"
-          name="customerId"
-          formControlName="id"
-          required
-          maxlength="64"
+          name="customerSearch"
+          role="combobox"
           autocomplete="off"
-          [attr.aria-invalid]="invalid('customer.id') ? true : null"
-          [attr.aria-describedby]="
-            describedBy('customer.id', 'customer-id-hint', 'customer-id-error')
+          [value]="customerSearch()"
+          (input)="onCustomerSearchInput($event)"
+          (keydown)="onCustomerSearchKeydown($event)"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="customerSuggestOpen()"
+          aria-controls="customer-suggest-list"
+          [attr.aria-activedescendant]="
+            customerSuggestOpen()
+              ? 'customer-suggest-' + customerHighlight()
+              : null
           "
         />
-        <p class="hint" id="customer-id-hint">
-          The id you already use for this customer. 64 characters max.
+        <p class="hint" id="customer-search-hint">
+          Match by name or email from the demo catalogue and customers on existing orders.
         </p>
-        @if (invalid('customer.id')) {
-          <p class="field-error" id="customer-id-error">{{ errorText('customer.id') }}</p>
+        @if (customerSuggestOpen()) {
+          <ul
+            id="customer-suggest-list"
+            class="suggest-list"
+            role="listbox"
+            aria-label="Customer suggestions"
+          >
+            @for (item of customerSuggestions(); track item.id; let i = $index) {
+              <li
+                role="option"
+                [id]="'customer-suggest-' + i"
+                [class.suggest-active]="customerHighlight() === i"
+                (mousedown)="$event.preventDefault(); pickCustomer(item)"
+              >
+                <span class="suggest-primary">{{ item.name }}</span>
+                <span class="suggest-secondary">{{ item.email }} · {{ item.id }}</span>
+              </li>
+            }
+          </ul>
         }
+        <button type="button" class="btn btn-linkish" (click)="startNewCustomer()">
+          Add new customer
+        </button>
       </div>
+    } @else if (customerMode() === 'picked') {
+      <div class="picked-customer" aria-live="polite">
+        <p class="picked-label">
+          <span class="customer-name">{{ form.controls.customer.controls.name.value }}</span>
+          <span class="muted">{{ form.controls.customer.controls.email.value }}</span>
+          <span class="mono muted">{{ form.controls.customer.controls.id.value }}</span>
+        </p>
+        <button type="button" class="btn btn-linkish" (click)="clearCustomerPick()">Change</button>
+      </div>
+    } @else {
+      <div class="customer-grid" formGroupName="customer">
+        <div class="field" [class.field-invalid]="invalid('customer.id')">
+          <label for="customer-id">Customer id</label>
+          <input
+            id="customer-id"
+            type="text"
+            name="customerId"
+            formControlName="id"
+            required
+            maxlength="64"
+            autocomplete="off"
+            [attr.aria-invalid]="invalid('customer.id') ? true : null"
+            [attr.aria-describedby]="
+              describedBy('customer.id', 'customer-id-hint', 'customer-id-error')
+            "
+          />
+          <p class="hint" id="customer-id-hint">Generated for new customers; edit if needed.</p>
+          @if (invalid('customer.id')) {
+            <p class="field-error" id="customer-id-error">{{ errorText('customer.id') }}</p>
+          }
+        </div>
 
-      <div class="field" [class.field-invalid]="invalid('customer.name')">
-        <label for="customer-name">Name</label>
-        <input
-          id="customer-name"
-          type="text"
-          name="customerName"
-          formControlName="name"
-          required
-          maxlength="200"
-          autocomplete="name"
-          [attr.aria-invalid]="invalid('customer.name') ? true : null"
-          [attr.aria-describedby]="
-            describedBy('customer.name', 'customer-name-hint', 'customer-name-error')
-          "
-        />
-        <p class="hint" id="customer-name-hint">200 characters max.</p>
-        @if (invalid('customer.name')) {
-          <p class="field-error" id="customer-name-error">{{ errorText('customer.name') }}</p>
-        }
-      </div>
+        <div class="field" [class.field-invalid]="invalid('customer.name')">
+          <label for="customer-name">Name</label>
+          <input
+            id="customer-name"
+            type="text"
+            name="customerName"
+            formControlName="name"
+            required
+            maxlength="200"
+            autocomplete="name"
+            [attr.aria-invalid]="invalid('customer.name') ? true : null"
+            [attr.aria-describedby]="
+              describedBy('customer.name', 'customer-name-hint', 'customer-name-error')
+            "
+          />
+          <p class="hint" id="customer-name-hint">200 characters max.</p>
+          @if (invalid('customer.name')) {
+            <p class="field-error" id="customer-name-error">{{ errorText('customer.name') }}</p>
+          }
+        </div>
 
-      <div class="field" [class.field-invalid]="invalid('customer.email')">
-        <label for="customer-email">Email</label>
-        <input
-          id="customer-email"
-          type="email"
-          name="customerEmail"
-          formControlName="email"
-          required
-          autocomplete="email"
-          [attr.aria-invalid]="invalid('customer.email') ? true : null"
-          [attr.aria-describedby]="invalid('customer.email') ? 'customer-email-error' : null"
-        />
-        @if (invalid('customer.email')) {
-          <p class="field-error" id="customer-email-error">{{ errorText('customer.email') }}</p>
-        }
+        <div class="field" [class.field-invalid]="invalid('customer.email')">
+          <label for="customer-email">Email</label>
+          <input
+            id="customer-email"
+            type="email"
+            name="customerEmail"
+            formControlName="email"
+            required
+            autocomplete="email"
+            [attr.aria-invalid]="invalid('customer.email') ? true : null"
+            [attr.aria-describedby]="invalid('customer.email') ? 'customer-email-error' : null"
+          />
+          @if (invalid('customer.email')) {
+            <p class="field-error" id="customer-email-error">{{ errorText('customer.email') }}</p>
+          }
+          @if (emailReuse(); as reuse) {
+            <p class="email-reuse" id="customer-email-reuse">
+              This email belongs to {{ reuse.name }} ({{ reuse.id }}).
+              <button type="button" class="btn btn-linkish" (click)="useEmailReuse()">Use them</button>
+            </p>
+          }
+        </div>
       </div>
-    </div>
+      <button type="button" class="btn btn-linkish" (click)="clearCustomerPick()">
+        Back to search
+      </button>
+    }
   </fieldset>
 
   <fieldset [attr.aria-describedby]="linesError() ? 'lines-error' : null">
@@ -146,32 +173,90 @@
     }
     <div formArrayName="lines">
       @for (line of lines.controls; track lineKey(line); let i = $index) {
-        <div class="line" [formGroupName]="i">
-          <div class="field" [class.field-invalid]="lineError(i, 'sku')">
+        @let rowKey = lineKey(line);
+        <div class="line-card" [formGroupName]="i">
+          <div
+            class="field combobox line-sku-combobox"
+            [class.field-invalid]="lineError(i, 'sku')"
+            (focusout)="onLineComboboxFocusOut(rowKey, $event)"
+          >
             <label [attr.for]="'line-' + i + '-sku'">SKU</label>
             <input
               [id]="'line-' + i + '-sku'"
               type="text"
               formControlName="sku"
+              role="combobox"
               required
               autocomplete="off"
               spellcheck="false"
+              (input)="onLineInput(rowKey, 'sku', $event)"
+              (keydown)="onLineKeydown(rowKey, i, $event)"
+              aria-autocomplete="list"
+              [attr.aria-expanded]="lineSuggestOpen(rowKey)"
+              [attr.aria-controls]="'line-' + rowKey + '-suggest'"
+              [attr.aria-activedescendant]="
+                lineSuggestOpen(rowKey)
+                  ? 'line-suggest-' + rowKey + '-' + lineSuggestHighlight(rowKey)
+                  : null
+              "
               [attr.aria-invalid]="lineError(i, 'sku') ? true : null"
               [attr.aria-describedby]="lineError(i, 'sku') ? 'line-' + i + '-sku-error' : null"
             />
+            @if (lineSuggestOpen(rowKey)) {
+              <ul
+                [id]="'line-' + rowKey + '-suggest'"
+                class="suggest-list"
+                role="listbox"
+                [attr.aria-label]="'SKU suggestions for line ' + (i + 1)"
+              >
+                @for (item of lineSuggestions(rowKey); track item.sku; let si = $index) {
+                  <li
+                    role="option"
+                    [id]="'line-suggest-' + rowKey + '-' + si"
+                    [class.suggest-active]="lineSuggestHighlight(rowKey) === si"
+                    (mouseenter)="onLineSuggestHover(rowKey, item)"
+                    (mouseleave)="onLineSuggestLeave(rowKey)"
+                    (mousedown)="$event.preventDefault(); applyLineCatalog(rowKey, i, item)"
+                  >
+                    <span class="suggest-primary mono">{{ item.sku }}</span>
+                    <span class="suggest-secondary">{{ item.name }} · {{ item.unitPrice }}</span>
+                  </li>
+                }
+              </ul>
+            }
+            <p
+              class="line-preview-slot"
+              aria-live="polite"
+              [attr.title]="lineHoverPreviewTitle(rowKey)"
+            >
+              @if (lineHoverPreview(rowKey); as hover) {
+                Preview: {{ hover.sku }} · {{ hover.name }} ·
+                {{ formatMoney(hover.unitPrice, form.controls.currency.value || '—') }}
+              }
+            </p>
             @if (lineError(i, 'sku'); as skuError) {
               <p class="field-error" [id]="'line-' + i + '-sku-error'">{{ skuError }}</p>
             }
           </div>
 
-          <div class="field" [class.field-invalid]="lineError(i, 'name')">
+          <div
+            class="field combobox"
+            [class.field-invalid]="lineError(i, 'name')"
+            (focusout)="onLineComboboxFocusOut(rowKey, $event)"
+          >
             <label [attr.for]="'line-' + i + '-name'">Name</label>
             <input
               [id]="'line-' + i + '-name'"
               type="text"
               formControlName="name"
+              role="combobox"
               required
               autocomplete="off"
+              (input)="onLineInput(rowKey, 'name', $event)"
+              (keydown)="onLineKeydown(rowKey, i, $event)"
+              aria-autocomplete="list"
+              [attr.aria-expanded]="lineSuggestOpen(rowKey)"
+              [attr.aria-controls]="'line-' + rowKey + '-suggest'"
               [attr.aria-invalid]="lineError(i, 'name') ? true : null"
               [attr.aria-describedby]="lineError(i, 'name') ? 'line-' + i + '-name-error' : null"
             />
@@ -223,15 +308,14 @@
             <span class="num">{{ lineTotalText(i) }}</span>
           </p>
 
-          <div class="line-action">
-            <span class="label" aria-hidden="true">&nbsp;</span>
+          <div class="line-remove">
             <button
               type="button"
-              class="btn"
+              class="btn btn-icon"
               [attr.aria-label]="'Remove line ' + (i + 1)"
               (click)="removeLine(i)"
             >
-              Remove
+              ×
             </button>
           </div>
         </div>
@@ -257,29 +341,72 @@
     }
   </div>
 
-  <div class="field" [class.field-invalid]="invalid('changeComment')">
-    <label for="changeComment">Comment <span class="muted">(optional)</span></label>
-    <textarea
-      id="changeComment"
-      name="changeComment"
-      formControlName="changeComment"
-      rows="3"
-      maxlength="1000"
-      [attr.aria-invalid]="invalid('changeComment') ? true : null"
-      [attr.aria-describedby]="
-        describedBy('changeComment', 'changeComment-hint', 'changeComment-error')
-      "
-    ></textarea>
-    <p class="hint" id="changeComment-hint">
-      If this order already exists, this note goes to the owner with your changes. 1000 characters
-      max.
-    </p>
-    @if (invalid('changeComment')) {
-      <p class="field-error" id="changeComment-error">{{ errorText('changeComment') }}</p>
-    }
-  </div>
+  @if (showChangeComment()) {
+    <div class="field" [class.field-invalid]="invalid('changeComment')">
+      <label for="changeComment">Comment <span class="muted">(optional)</span></label>
+      <p class="hint" id="changeComment-exists-hint">
+        This order exists; your changes go to the owner.
+      </p>
+      <textarea
+        id="changeComment"
+        name="changeComment"
+        formControlName="changeComment"
+        rows="3"
+        maxlength="1000"
+        [attr.aria-invalid]="invalid('changeComment') ? true : null"
+        [attr.aria-describedby]="
+          describedBy('changeComment', 'changeComment-exists-hint', 'changeComment-error')
+        "
+      ></textarea>
+      @if (invalid('changeComment')) {
+        <p class="field-error" id="changeComment-error">{{ errorText('changeComment') }}</p>
+      }
+    </div>
+  }
 
-  <div class="form-footer">
+  <section class="summary-card" aria-labelledby="order-summary-heading">
+    <h2 id="order-summary-heading" class="visually-hidden">Order summary</h2>
+    <div class="field" [class.field-invalid]="invalid('externalRef')">
+      <label for="externalRef">External ref</label>
+      <input
+        id="externalRef"
+        type="text"
+        name="externalRef"
+        formControlName="externalRef"
+        required
+        maxlength="64"
+        autocomplete="off"
+        [attr.aria-invalid]="invalid('externalRef') ? true : null"
+        [attr.aria-describedby]="describedBy('externalRef', 'externalRef-hint', 'externalRef-error')"
+      />
+      <p class="hint" id="externalRef-hint">Unique for this customer. 64 characters max.</p>
+      @if (invalid('externalRef')) {
+        <p class="field-error" id="externalRef-error">{{ errorText('externalRef') }}</p>
+      }
+    </div>
+
+    <div class="field field-narrow" [class.field-invalid]="invalid('currency')">
+      <label for="currency">Currency</label>
+      <input
+        id="currency"
+        type="text"
+        name="currency"
+        formControlName="currency"
+        required
+        maxlength="3"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="GBP"
+        (input)="onCurrencyInput($event)"
+        [attr.aria-invalid]="invalid('currency') ? true : null"
+        [attr.aria-describedby]="describedBy('currency', 'currency-hint', 'currency-error')"
+      />
+      <p class="hint" id="currency-hint">Three uppercase letters, such as GBP.</p>
+      @if (invalid('currency')) {
+        <p class="field-error" id="currency-error">{{ errorText('currency') }}</p>
+      }
+    </div>
+
     <div class="preview" aria-live="polite">
       <div>
         <span>Subtotal</span>
@@ -297,8 +424,9 @@
         Preview only. Total equals subtotal. The server total is the source of truth.
       </p>
     </div>
+
     <button type="submit" class="btn btn-primary" [disabled]="submitting()">
       {{ submitting() ? 'Saving…' : 'Create order' }}
     </button>
-  </div>
+  </section>
 </form>

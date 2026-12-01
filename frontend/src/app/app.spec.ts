@@ -14,6 +14,15 @@ class QuietPage {}
 @Component({ selector: 'app-stub-new-order', template: '' })
 class StubNewOrderPage {}
 
+@Component({ selector: 'app-stub-orders', template: '' })
+class StubOrdersPage {}
+
+@Component({ selector: 'app-stub-order-detail', template: '' })
+class StubOrderDetailPage {}
+
+@Component({ selector: 'app-stub-inbox', template: '' })
+class StubInboxPage {}
+
 const STAFF_KEY = 'order-intake.staff-id';
 const ONBOARDED_KEY = 'order-intake.staff-onboarded';
 const ada: Staff = { id: 's1', name: 'Ada', email: 'ada@example.com' };
@@ -63,7 +72,10 @@ describe('shell', () => {
         provideHttpClient(withInterceptors([staffIdInterceptor])),
         provideHttpClientTesting(),
         provideRouter([
+          { path: 'orders', component: StubOrdersPage },
           { path: 'orders/new', component: StubNewOrderPage },
+          { path: 'orders/:id', component: StubOrderDetailPage },
+          { path: 'inbox', component: StubInboxPage },
           { path: '**', component: QuietPage },
         ]),
       ],
@@ -145,7 +157,7 @@ describe('shell', () => {
     const content = fixture.nativeElement.querySelector('#content') as HTMLElement;
     expect(content?.hasAttribute('inert')).toBe(true);
     const fab = fixture.nativeElement.querySelector('.fab-create') as HTMLElement | null;
-    expect(fab?.hasAttribute('inert')).toBe(true);
+    expect(fab).toBeNull();
     http.verify();
   });
 
@@ -209,7 +221,7 @@ describe('shell', () => {
     http.verify();
   });
 
-  it('the create-order fab is hidden on the new-order form and shown elsewhere', async () => {
+  it('the create-order fab is shown on orders list and inbox only', async () => {
     const fixture = await start('s1');
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/staff').flush([ada]);
@@ -218,13 +230,23 @@ describe('shell', () => {
     fixture.detectChanges();
 
     const router = TestBed.inject(Router);
-    await router.navigateByUrl('/orders/new');
+    const fab = () => fixture.nativeElement.querySelector('.fab-create');
+
+    await router.navigateByUrl('/orders');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.fab-create')).toBeNull();
+    expect(fab()).not.toBeNull();
 
     await router.navigateByUrl('/inbox');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.fab-create')).not.toBeNull();
+    expect(fab()).not.toBeNull();
+
+    await router.navigateByUrl('/orders/new');
+    fixture.detectChanges();
+    expect(fab()).toBeNull();
+
+    await router.navigateByUrl('/orders/order-abc');
+    fixture.detectChanges();
+    expect(fab()).toBeNull();
     http.verify();
   });
 
