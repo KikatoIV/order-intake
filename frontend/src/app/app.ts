@@ -16,6 +16,11 @@ import { CurrentStaff } from './staff/current-staff';
 
 const FLIP_MS = 300;
 
+function createFabVisible(url: string): boolean {
+  const path = url.split(/[?#]/)[0];
+  return path === '/orders' || path === '/inbox';
+}
+
 @Component({
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
@@ -30,7 +35,7 @@ export class App {
   protected readonly staff = inject(CurrentStaff);
   protected readonly inbox = inject(InboxStore);
   protected readonly staffModalOpen = signal(false);
-  protected readonly showCreateFab = signal(!this.router.url.startsWith('/orders/new'));
+  protected readonly showCreateFab = signal(createFabVisible(this.router.url));
 
   constructor() {
     this.router.events
@@ -39,7 +44,7 @@ export class App {
         takeUntilDestroyed(),
       )
       .subscribe(() => {
-        this.showCreateFab.set(!this.router.url.startsWith('/orders/new'));
+        this.showCreateFab.set(createFabVisible(this.router.url));
       });
 
     effect(() => {

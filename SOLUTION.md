@@ -90,14 +90,24 @@ Every error is RFC 7807 ProblemDetails with the same shape: validation `400` (wi
 
 The brief has no authentication, so the only protection is ASP.NET Core's built-in rate limiter: a fixed window per client IP. Defaults are **20** writes and **60** reads per minute (`RateLimiting:WritesPerMinute` and `RateLimiting:ReadsPerMinute` in configuration). Rejections are `429` ProblemDetails with `Retry-After: 60`. I don't trust `X-Forwarded-For`, because without a known proxy anyone could spoof it to dodge the limit; behind a real load balancer I'd configure forwarded headers for that proxy only. In Docker, all UI traffic is proxied by nginx, so those requests share the **nginx container IP's** rate-limit bucket at the API. Calls made directly to port 5000 use the caller's own bucket.
 
+## Customer and catalogue data (brief f)
+
+Customer details on an order are a **snapshot** for intake (the brief's shapes are illustrative). In production I would add a customer aggregate with server-issued ids, referenced by id, while still persisting the snapshot on each order.
+
+New customer ids on the redesigned form are **minted in the browser** (`CUST-` plus eight random alphanumerics). That is fine for the UI path; a direct API call under a fresh id still creates a second order. The form's email reuse warning only nudges reps in the UI.
+
+External refs are unique **per customer** (like PO numbers), so the same ref under a different customer is a new order by design. The same ref with a **different payload** while the order is still Pending becomes an update request (or an owner auto-apply), not a Stripe-style idempotency-key `422`. Reps fix POs by resubmitting. Once the order has left Pending, a different payload returns **`409 Conflict`** with `existingOrderId` and does not edit the order (covered by `SubmitOutcomeHttpTests`).
+
+Form **suggestions** merge a static **demo seed catalogue** (`demo-catalogue.ts`: five customers and ten SKUs for local demos) with distinct values from existing orders (`GET /api/orders`, client-side), deduped by customer id or SKU (order snapshots win on clash). Production would replace the demo file with customer and product endpoints.
+
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus the Angular unit tests below.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus **65 Angular unit tests** below.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
 - **HTTP:** response envelope, replay header, `existingOrderId` on non-pending resubmit, UTC `Z` timestamps, status rules and validation shapes, comments, inbox currency snapshots, and rate limits.
-- **Front end:** a few tests where logic lives: the totals preview, outcome banners and error mapping. No snapshot tests.
+- **Front end:** debounce and fuzzy matcher (pure functions), form catalog helpers, totals preview, outcome banners and error mapping, customer pick/add-new/email-reuse, SKU pick-fill, conditional change comment, and remove line. No snapshot tests.
 
 Time comes from an injected `TimeProvider`, so tests are deterministic.
 

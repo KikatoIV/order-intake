@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { filter, firstValueFrom } from 'rxjs';
 import { Order } from '../models/order';
 import { staffIdInterceptor } from '../staff/staff-interceptor';
+import { DEMO_CUSTOMERS } from './demo-catalogue';
 import { OrderDetail } from './order-detail';
 import { OrderForm } from './order-form';
 
@@ -34,32 +35,54 @@ function sampleOrder(): Order {
   };
 }
 
-function writeOrder(component: OrderForm): void {
-  const form = (
-    component as unknown as {
-      form: {
+type OrderFormHarness = OrderForm & {
+  startNewCustomer(): void;
+  pickCustomer(customer: { id: string; name: string; email: string }): void;
+  useEmailReuse(): void;
+  orders: { set(value: Order[]): void };
+  form: {
+    controls: {
+      externalRef: { setValue(value: string): void };
+      customer: {
+        setValue(value: { id: string; name: string; email: string }): void;
         controls: {
-          externalRef: { setValue(value: string): void };
-          customer: { setValue(value: { id: string; name: string; email: string }): void };
-          currency: { setValue(value: string): void };
-          lines: {
-            at(index: number): {
-              controls: {
-                sku: { setValue(value: string): void };
-                name: { setValue(value: string): void };
-                quantity: { setValue(value: number): void };
-                unitPrice: { setValue(value: number): void };
-              };
-            };
+          id: { value: string; disabled: boolean };
+          email: { setValue(value: string): void };
+        };
+      };
+      currency: { setValue(value: string): void };
+      lines: {
+        length: number;
+        at(index: number): {
+          controls: {
+            sku: { setValue(value: string): void; value: string };
+            name: { setValue(value: string): void; value: string };
+            quantity: { setValue(value: number): void };
+            unitPrice: { setValue(value: number): void; value: number };
           };
         };
       };
-    }
-  ).form;
-  form.controls.externalRef.setValue('PO-1');
-  form.controls.customer.setValue({ id: 'c1', name: 'Ada', email: 'ada@example.com' });
-  form.controls.currency.setValue('GBP');
-  const line = form.controls.lines.at(0);
+    };
+  };
+  lines: { length: number };
+};
+
+function asHarness(component: OrderForm): OrderFormHarness {
+  return component as unknown as OrderFormHarness;
+}
+
+function writeOrder(component: OrderForm, customerMode: 'new' | 'picked' = 'new'): void {
+  const typed = asHarness(component);
+  const customer = { id: 'c1', name: 'Ada', email: 'ada@example.com' };
+  if (customerMode === 'picked') {
+    typed.pickCustomer(customer);
+  } else {
+    typed.startNewCustomer();
+    typed.form.controls.customer.setValue(customer);
+  }
+  typed.form.controls.externalRef.setValue('PO-1');
+  typed.form.controls.currency.setValue('GBP');
+  const line = typed.form.controls.lines.at(0);
   line.controls.sku.setValue('SKU-1');
   line.controls.name.setValue('Widget');
   line.controls.quantity.setValue(2);
@@ -112,9 +135,15 @@ describe('new order form', () => {
     TestBed.inject(HttpTestingController).verify();
   });
 
+  function flushOrderCatalog(orders: Order[] = []): void {
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush(orders);
+  }
+
   function createForm(): HTMLElement {
     localStorage.setItem(STAFF_KEY, 's1');
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    flushOrderCatalog();
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
@@ -142,6 +171,8 @@ describe('new order form', () => {
   it('quantity must be a positive integer', () => {
     fixture = TestBed.createComponent(OrderForm);
     fixture.detectChanges();
+    flushOrderCatalog();
+    fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
 
     for (const value of ['0', '-1', '1.5']) {
@@ -155,6 +186,8 @@ describe('new order form', () => {
 
   it('unit price must be at least 0 with at most 2 decimal places', () => {
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    flushOrderCatalog();
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -228,6 +261,8 @@ describe('new order form', () => {
 
     for (const item of cases) {
       const form = await harness.navigateByUrl('/orders/new', OrderForm);
+      http.expectOne('/api/orders').flush([]);
+      harness.detectChanges();
       writeOrder(form);
       harness.detectChanges();
       const landed = firstValueFrom(
@@ -289,8 +324,10 @@ describe('new order form', () => {
     expect(banner?.querySelector('a')?.getAttribute('href')).toBe('/orders/order-9');
   });
 
-  it('duplicate SKUs including different case block submit with a message', () => {
+  it('D9 duplicate SKUs including different case block submit with a message', () => {
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    flushOrderCatalog();
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     writeOrder(fixture.componentInstance);
@@ -311,9 +348,303 @@ describe('new order form', () => {
     expect(root.textContent).toContain('Each line needs a different SKU.');
   });
 
+  it('picking an existing customer keeps the catalog id on the form', () => {
+    localStorage.setItem(STAFF_KEY, 's1');
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([
+      {
+        ...sampleOrder(),
+        customer: { id: 'legacy-42', name: 'Legacy Co', email: 'legacy@example.com' },
+      },
+    ]);
+    fixture.detectChanges();
+    typed.pickCustomer({
+      id: 'legacy-42',
+      name: 'Legacy Co',
+      email: 'legacy@example.com',
+    });
+    fixture.detectChanges();
+    const idInput = fixture.nativeElement.querySelector('#customer-id');
+    expect(idInput).toBeNull();
+    expect(typed.form.controls.customer.controls.id.value).toBe('legacy-42');
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(true);
+  });
+
+  it('add-new-customer reveals editable fields with a generated id', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    fixture.detectChanges();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const id = typed.form.controls.customer.controls.id.value;
+    expect(id).toMatch(/^CUST-[A-Z0-9]{8}$/);
+    expect(fixture.nativeElement.querySelector('#customer-id')).not.toBeNull();
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(false);
+  });
+
+  it('shows the change comment only when customer and external ref match an existing order', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([sampleOrder()]);
+    typed.startNewCustomer();
+    typed.form.controls.customer.setValue({
+      id: 'c1',
+      name: 'Ada',
+      email: 'ada@example.com',
+    });
+    typed.form.controls.externalRef.setValue('PO-1');
+    fixture.detectChanges();
+    expect(root.querySelector('#changeComment')).not.toBeNull();
+    typed.form.controls.externalRef.setValue('PO-other');
+    fixture.detectChanges();
+    expect(root.querySelector('#changeComment')).toBeNull();
+  });
+
+  it('offers to reuse an existing customer when a new email matches case-insensitively', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    const typed = asHarness(fixture.componentInstance);
+    fixture.detectChanges();
+    typed.startNewCustomer();
+    typed.form.controls.customer.controls.email.setValue('ORDERS@northwind-traders.example');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Northwind Traders');
+    expect(fixture.nativeElement.textContent).toContain('CUST-NW-001');
+    typed.useEmailReuse();
+    fixture.detectChanges();
+    expect(typed.form.controls.customer.controls.id.value).toBe('CUST-NW-001');
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(true);
+  });
+
+  it('demo catalogue customers appear in search when the orders list is empty', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const search = root.querySelector('#customer-search');
+    if (!(search instanceof HTMLInputElement)) {
+      throw new Error('missing customer search');
+    }
+    search.value = 'northwind';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    expect(root.textContent).toContain(DEMO_CUSTOMERS[0].name);
+    vi.useRealTimers();
+  });
+
+  it('choosing a line suggestion fills sku, name and unit price', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const sku = root.querySelector('#line-0-sku');
+    if (!(sku instanceof HTMLInputElement)) {
+      throw new Error('missing sku input');
+    }
+    sku.value = 'sh';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    const option = root.querySelector('.suggest-list li');
+    if (!(option instanceof HTMLLIElement)) {
+      throw new Error('missing suggestion');
+    }
+    option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    fixture.detectChanges();
+    const line = typed.form.controls.lines.at(0).controls;
+    expect(line.sku).toEqual(expect.objectContaining({ value: 'SH-40-GRN' }));
+    expect(line.name).toEqual(expect.objectContaining({ value: 'Green shirt size 40' }));
+    expect(line.unitPrice).toEqual(expect.objectContaining({ value: 24.5 }));
+    vi.useRealTimers();
+  });
+
+  it('remove line drops a row from the form', () => {
+    const root = createForm();
+    writeOrder(fixture.componentInstance);
+    const addLine = [...root.querySelectorAll('button.btn')].find((button) =>
+      button.textContent?.includes('Add line'),
+    );
+    if (!(addLine instanceof HTMLButtonElement)) {
+      throw new Error('missing Add line button');
+    }
+    addLine.click();
+    fixture.detectChanges();
+    expect(asHarness(fixture.componentInstance).lines.length).toBe(2);
+    const remove = root.querySelector('.line-card .btn-icon');
+    if (!(remove instanceof HTMLButtonElement)) {
+      throw new Error('missing remove button');
+    }
+    remove.click();
+    fixture.detectChanges();
+    expect(asHarness(fixture.componentInstance).lines.length).toBe(1);
+  });
+
+  it('M3 generated customer id stays editable on the add-new path', () => {
+    fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const idInput = fixture.nativeElement.querySelector('#customer-id') as HTMLInputElement;
+    expect(idInput.readOnly).toBe(false);
+    expect(typed.form.controls.customer.controls.id.disabled).toBe(false);
+  });
+
+  it('M6 trimmed email with surrounding spaces still shows reuse warning and POST trims email', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.orders.set([
+      {
+        ...sampleOrder(),
+        customer: { id: 'seen-cust', name: 'Seen Customer', email: 'SEEN@example.com' },
+      },
+    ]);
+    fixture.detectChanges();
+    typed.startNewCustomer();
+    typed.form.controls.customer.controls.email.setValue('  SEEN@example.com  ');
+    fixture.detectChanges();
+    expect(root.querySelector('#customer-email-reuse')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('This email belongs to');
+    typed.form.controls.customer.setValue({
+      id: 'CUST-TEST01',
+      name: 'Tester',
+      email: '  ada@example.com  ',
+    });
+    typed.form.controls.externalRef.setValue('PO-trim');
+    typed.form.controls.currency.setValue('GBP');
+    const line = typed.form.controls.lines.at(0);
+    line.controls.sku.setValue('SKU-1');
+    line.controls.name.setValue('Widget');
+    line.controls.quantity.setValue(2);
+    line.controls.unitPrice.setValue(10);
+    submit(root);
+    const post = TestBed.inject(HttpTestingController).expectOne('/api/orders');
+    expect(post.request.body.customer.email).toBe('ada@example.com');
+    post.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+  });
+
+  it('M11 picked customer is sent on create POST', () => {
+    const root = createForm();
+    writeOrder(fixture.componentInstance, 'picked');
+    submit(root);
+    const post = TestBed.inject(HttpTestingController).expectOne('/api/orders');
+    expect(post.request.body.customer).toEqual({
+      id: 'c1',
+      email: 'ada@example.com',
+      name: 'Ada',
+    });
+    post.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+  });
+
+  it('M15 remove deletes the targeted line row', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    const addLine = [...root.querySelectorAll('button.btn')].find((b) => b.textContent?.includes('Add line'));
+    (addLine as HTMLButtonElement).click();
+    fixture.detectChanges();
+    typed.form.controls.lines.at(0).controls.sku.setValue('DROP');
+    typed.form.controls.lines.at(1).controls.sku.setValue('KEEP');
+    fixture.detectChanges();
+    const firstCard = root.querySelector('.line-card');
+    const remove = firstCard?.querySelector('.btn-icon');
+    if (!(remove instanceof HTMLButtonElement)) {
+      throw new Error('missing remove on first line card');
+    }
+    remove.click();
+    fixture.detectChanges();
+    expect(typed.form.controls.lines.length).toBe(1);
+    expect(typed.form.controls.lines.at(0).controls.sku.value).toBe('KEEP');
+  });
+
+  it('B1 line card height stays stable when hovering a SKU suggestion', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const card = root.querySelector('.line-card') as HTMLElement;
+    const heightBefore = Math.round(card.getBoundingClientRect().height);
+    const sku = root.querySelector('#line-0-sku') as HTMLInputElement;
+    sku.value = 'sh';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    const option = root.querySelector('.suggest-list li') as HTMLLIElement;
+    option.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    fixture.detectChanges();
+    const heightAfter = Math.round(card.getBoundingClientRect().height);
+    expect(heightAfter).toBe(heightBefore);
+    const preview = root.querySelector('.line-preview-slot') as HTMLElement;
+    expect(preview.getAttribute('title')).toContain('Preview:');
+    expect(preview.textContent).toContain('Preview:');
+    vi.useRealTimers();
+  });
+
+  it('M19 hovering a suggestion previews without committing values until pick', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const sku = root.querySelector('#line-0-sku') as HTMLInputElement;
+    sku.value = 'sh';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    const option = root.querySelector('.suggest-list li') as HTMLLIElement;
+    option.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    fixture.detectChanges();
+    expect(typed.form.controls.lines.at(0).controls.name.value).toBe('');
+    expect(typed.form.controls.lines.at(0).controls.unitPrice.value).toBeNull();
+    expect(root.textContent).toContain('Preview:');
+    option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    fixture.detectChanges();
+    expect(typed.form.controls.lines.at(0).controls.sku.value).toBe('SH-40-GRN');
+    vi.useRealTimers();
+  });
+
+  it('stale line suggestions do not leak onto a new row after remove and add', async () => {
+    vi.useFakeTimers();
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.startNewCustomer();
+    fixture.detectChanges();
+    const addLine = [...root.querySelectorAll('button.btn')].find((b) =>
+      b.textContent?.includes('Add line'),
+    ) as HTMLButtonElement;
+    addLine.click();
+    addLine.click();
+    fixture.detectChanges();
+    const sku = root.querySelector('#line-2-sku') as HTMLInputElement;
+    sku.value = 'hat';
+    sku.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(250);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('#line-2-sku ~ .suggest-list li, .line-card:nth-child(3) .suggest-list li').length).toBeGreaterThan(0);
+    const removes = [...root.querySelectorAll('.line-card .btn-icon')] as HTMLButtonElement[];
+    removes[2].click();
+    fixture.detectChanges();
+    addLine.click();
+    fixture.detectChanges();
+    const newSku = root.querySelector('#line-2-sku') as HTMLInputElement;
+    expect(newSku.value).toBe('');
+    expect(root.querySelector('.line-card:nth-child(3) .suggest-list')).toBeNull();
+    vi.useRealTimers();
+  });
+
   it('with no rep selected, submit is blocked and asks for a sales rep', () => {
     localStorage.removeItem(STAFF_KEY);
     fixture = TestBed.createComponent(OrderForm);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/orders').flush([]);
     fixture.detectChanges();
     writeOrder(fixture.componentInstance);
     submit(fixture.nativeElement as HTMLElement);

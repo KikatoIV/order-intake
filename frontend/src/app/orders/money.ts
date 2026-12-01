@@ -47,17 +47,25 @@ export function hasAtMostTwoDecimalPlaces(value: number): boolean {
   return Math.abs(value - roundMoney(value)) < 1e-9;
 }
 
+function previewLineTotal(line: LineAmountInput): number | null {
+  const quantity = finiteNumber(line.quantity);
+  const unitPrice = finiteNumber(line.unitPrice);
+  if (quantity === null || !Number.isInteger(quantity) || quantity < 1) {
+    return null;
+  }
+  if (unitPrice === null || unitPrice < 0 || !hasAtMostTwoDecimalPlaces(unitPrice)) {
+    return null;
+  }
+  return roundMoney(quantity * unitPrice);
+}
+
 export function previewTotals(lines: readonly LineAmountInput[]): TotalsPreview {
-  const lineTotals = lines.map((line) => {
-    const quantity = finiteNumber(line.quantity);
-    const unitPrice = finiteNumber(line.unitPrice);
-    if (quantity === null || unitPrice === null) {
-      return null;
-    }
-    return roundMoney(quantity * unitPrice);
-  });
+  const lineTotals = lines.map(previewLineTotal);
   const subtotal = roundMoney(
-    lineTotals.reduce<number>((sum, lineTotal) => sum + (lineTotal ?? 0), 0),
+    lineTotals.reduce<number>(
+      (sum, lineTotal) => (lineTotal === null ? sum : sum + lineTotal),
+      0,
+    ),
   );
   return { lineTotals, subtotal, total: subtotal };
 }
