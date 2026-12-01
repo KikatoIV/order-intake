@@ -75,14 +75,14 @@ cd frontend && npm test
 
 `npm test` runs Vitest once and exits. It does not need a browser.
 
-Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **70** Angular unit tests in **12** files.
+Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **71** Angular unit tests in **12** files.
 
 Brief (f) Playwright screenshots (`scripts/capture-f-screenshots.mjs`, API + UI running) land in `/opt/cursor/artifacts` as `f-<state>-<1440|375>.png`.
 
 ## Demo
 
 1. Open http://localhost:4200. On first visit, choose Ada Okonkwo in the centred sales-rep modal (later visits use the header picker).
-2. Create an order. The external ref is unique per customer, like a PO number: the field is prefilled with a suggestion and stays editable. Use `PO-1001` if that is the client's PO. The result is created.
+2. Replace the suggestion with `PO-1001`. The result is created.
 3. Submit the same order again. The message says the order already exists and nothing changes.
 4. Switch to Grace Mensah. Submit `PO-1001` again with a different quantity. The message says the changes were sent to Ada Okonkwo for review. The order itself is unchanged.
 5. Switch back to Ada. Open the inbox from the badge. The current lines and the proposed lines are side by side. Accept the request. The new quantity is now the order.

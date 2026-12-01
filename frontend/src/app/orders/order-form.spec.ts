@@ -753,6 +753,35 @@ describe('new order form', () => {
     navigate.mockRestore();
   });
 
+  it('a typed external ref is sent again when submit is retried after a 500', () => {
+    const root = createForm();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    asHarness(fixture.componentInstance).pickCustomer({
+      id: 'c1',
+      name: 'Ada',
+      email: 'ada@example.com',
+    });
+    fillLine(fixture.componentInstance);
+    setInput(root, 'externalRef', 'PO-1001');
+    fixture.detectChanges();
+
+    submit(root);
+    const http = TestBed.inject(HttpTestingController);
+    const first = http.expectOne('/api/orders');
+    expect(first.request.body.externalRef).toBe('PO-1001');
+    first.flush(
+      { title: 'Request failed', status: 500, detail: 'The request could not be completed.' },
+      { status: 500, statusText: 'Server Error' },
+    );
+    fixture.detectChanges();
+
+    submit(root);
+    const second = http.expectOne('/api/orders');
+    expect(second.request.body.externalRef).toBe('PO-1001');
+    second.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+    navigate.mockRestore();
+  });
+
   it('a fresh form resubmits the same typed ref for the same customer as a replay', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const http = TestBed.inject(HttpTestingController);

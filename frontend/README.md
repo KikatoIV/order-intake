@@ -30,7 +30,7 @@ Start the API on port 5000 first. This app does not start it.
 ## Scripts
 
 - `npm start` — dev server on port 4200
-- `npm test` — unit tests, headless, then exit (**65** tests across debounce, fuzzy match, demo catalogue merge, money preview rules, and the redesigned form)
+- `npm test` — unit tests, headless, then exit (**71** tests across debounce, fuzzy match, demo catalogue merge, money preview rules, and the redesigned form)
 - `npm run build` — production build
 
 The new-order form merges a static demo catalogue with customers and lines from existing orders for type-ahead (no catalogue API). Picking a known customer locks id, name and email; **Add new customer** pre-fills a browser-generated `CUST-…` id (editable).
