@@ -92,6 +92,11 @@ export class OrderForm implements OnDestroy {
   protected readonly emailReuse = signal<CatalogCustomer | null>(null);
 
   protected readonly lineSuggest = signal<Record<number, LineSuggestState>>({});
+  protected readonly currencies = ['GBP', 'EUR', 'USD', 'ZAR'] as const;
+
+  private readonly refDate = formatRefDate(new Date());
+  private readonly refSuffix = randomRefSuffix();
+  private externalRefEdited = false;
 
   protected readonly form: FormGroup<OrderControls> = this.formBuilder.group({
     externalRef: this.formBuilder.nonNullable.control('', requiredTrimmed(64)),
@@ -100,7 +105,7 @@ export class OrderForm implements OnDestroy {
       name: this.formBuilder.nonNullable.control('', requiredTrimmed(200)),
       email: this.formBuilder.nonNullable.control('', customerEmail),
     }),
-    currency: this.formBuilder.nonNullable.control('', currencyCode),
+    currency: this.formBuilder.nonNullable.control('GBP', currencyCode),
     notes: this.formBuilder.nonNullable.control('', optionalMax(1000)),
     changeComment: this.formBuilder.nonNullable.control('', optionalMax(1000)),
     lines: this.formBuilder.array<FormGroup<LineControls>>([this.createLine()], {
@@ -166,6 +171,9 @@ export class OrderForm implements OnDestroy {
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.draft.set(this.form.getRawValue());
       this.refreshEmailReuse();
+    });
+    this.form.controls.customer.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.applySuggestedRef();
     });
     this.api.list().pipe(takeUntilDestroyed()).subscribe({
       next: (orders) => this.orders.set(orders),
@@ -237,6 +245,7 @@ export class OrderForm implements OnDestroy {
     this.customerSuggestOpen.set(false);
     this.setCustomerFieldsDisabled(true);
     this.emailReuse.set(null);
+    this.applySuggestedRef();
   }
 
   protected clearCustomerPick(): void {
@@ -247,6 +256,7 @@ export class OrderForm implements OnDestroy {
     this.customerSuggestions.set([]);
     this.customerSuggestOpen.set(false);
     this.emailReuse.set(null);
+    this.applySuggestedRef();
   }
 
   protected startNewCustomer(): void {
@@ -257,6 +267,7 @@ export class OrderForm implements OnDestroy {
     this.customerSuggestOpen.set(false);
     this.setCustomerFieldsDisabled(false);
     this.refreshEmailReuse();
+    this.applySuggestedRef();
   }
 
   protected useEmailReuse(): void {
@@ -370,17 +381,8 @@ export class OrderForm implements OnDestroy {
     return id;
   }
 
-  protected onCurrencyInput(event: Event): void {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement)) {
-      return;
-    }
-    const upper = input.value.toUpperCase();
-    if (upper === this.form.controls.currency.value) {
-      return;
-    }
-    this.form.controls.currency.setValue(upper);
-    input.value = upper;
+  protected onExternalRefInput(): void {
+    this.externalRefEdited = true;
   }
 
   protected invalid(path: string): boolean {
@@ -517,6 +519,25 @@ export class OrderForm implements OnDestroy {
         this.showServerError(error);
       },
     });
+  }
+
+  private applySuggestedRef(): void {
+    if (this.externalRefEdited) {
+      return;
+    }
+    const customer = this.form.controls.customer.getRawValue();
+    const suggestion = suggestedExternalRef(
+      customer.id,
+      customer.name,
+      this.refDate,
+      this.refSuffix,
+    );
+    const control = this.form.controls.externalRef;
+    if (control.value === suggestion) {
+      return;
+    }
+    control.setValue(suggestion, { emitEvent: false });
+    this.draft.set(this.form.getRawValue());
   }
 
   private refreshEmailReuse(): void {
@@ -754,6 +775,41 @@ function uniqueSkus(control: AbstractControl): ValidationErrors | null {
   const array = control as FormArray<FormGroup<LineControls>>;
   const flags = duplicateSkuFlags(array.controls.map((group) => group.controls.sku.value));
   return flags.some(Boolean) ? { duplicateSku: true } : null;
+}
+
+const REF_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const REF_SLUG_MAX = 16;
+
+function formatRefDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}${month}${day}`;
+}
+
+function randomRefSuffix(): string {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (const byte of bytes) {
+    suffix += REF_ALPHABET[byte % REF_ALPHABET.length];
+  }
+  return suffix;
+}
+
+function slugPart(value: string): string {
+  return value
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, REF_SLUG_MAX);
+}
+
+function suggestedExternalRef(id: string, name: string, date: string, suffix: string): string {
+  const slug = slugPart(name) || slugPart(id);
+  if (!slug) {
+    return '';
+  }
+  return `${slug}-${date}-${suffix}`;
 }
 
 function describeErrors(errors: ValidationErrors): string {

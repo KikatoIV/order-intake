@@ -99,6 +99,28 @@ function setInput(root: ParentNode, id: string, value: string): void {
   input.dispatchEvent(new Event('blur', { bubbles: true }));
 }
 
+function externalRefInput(root: ParentNode): HTMLInputElement {
+  const input = root.querySelector('#externalRef');
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error('missing #externalRef');
+  }
+  return input;
+}
+
+function refDateStamp(date = new Date()): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}${month}${day}`;
+}
+
+function fillLine(component: OrderForm): void {
+  const line = asHarness(component).form.controls.lines.at(0);
+  line.controls.sku.setValue('SKU-1');
+  line.controls.name.setValue('Widget');
+  line.controls.quantity.setValue(2);
+  line.controls.unitPrice.setValue(10);
+}
+
 function submit(root: ParentNode): void {
   const button = root.querySelector('button[type="submit"]');
   if (!(button instanceof HTMLButtonElement)) {
@@ -654,5 +676,122 @@ describe('new order form', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.banner-error p')?.textContent?.trim(),
     ).toBe('Select a sales rep.');
+  });
+
+  it('currency defaults to GBP and offers GBP, EUR, USD and ZAR', () => {
+    const root = createForm();
+    const select = root.querySelector('#currency');
+    if (!(select instanceof HTMLSelectElement)) {
+      throw new Error('missing #currency select');
+    }
+    expect([...select.options].map((option) => option.value)).toEqual(['GBP', 'EUR', 'USD', 'ZAR']);
+    expect(select.value).toBe('GBP');
+    expect(root.querySelector('label[for="currency"]')?.textContent?.trim()).toBe('Currency');
+    expect(root.querySelector('#currency-hint')).toBeNull();
+  });
+
+  it('an untouched external ref suggestion regenerates when the customer changes', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    const stamp = refDateStamp();
+    typed.pickCustomer({ id: 'c1', name: 'Ada', email: 'ada@example.com' });
+    fixture.detectChanges();
+    const input = externalRefInput(root);
+    expect(input.readOnly).toBe(false);
+    expect(input.maxLength).toBe(64);
+    expect(input.value).toMatch(new RegExp(`^ADA-${stamp}-[A-Z0-9]{4}$`));
+    expect(root.querySelector('#externalRef-hint')?.textContent).toContain(
+      "Suggested from customer and date. Use the client's PO number if they have one.",
+    );
+
+    const first = input.value;
+    typed.pickCustomer({ id: 'c2', name: 'Globex', email: 'globex@example.com' });
+    fixture.detectChanges();
+    expect(input.value).toMatch(new RegExp(`^GLOBEX-${stamp}-[A-Z0-9]{4}$`));
+    expect(input.value).not.toBe(first);
+  });
+
+  it('an edited external ref is kept when the customer changes', () => {
+    const root = createForm();
+    const typed = asHarness(fixture.componentInstance);
+    typed.pickCustomer({ id: 'c1', name: 'Ada', email: 'ada@example.com' });
+    fixture.detectChanges();
+    setInput(root, 'externalRef', 'PO-1001');
+    fixture.detectChanges();
+    typed.pickCustomer({ id: 'c2', name: 'Globex', email: 'globex@example.com' });
+    fixture.detectChanges();
+    expect(externalRefInput(root).value).toBe('PO-1001');
+  });
+
+  it('the external ref stays the same when submit is retried', () => {
+    const root = createForm();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    asHarness(fixture.componentInstance).pickCustomer({
+      id: 'c1',
+      name: 'Ada',
+      email: 'ada@example.com',
+    });
+    fillLine(fixture.componentInstance);
+    fixture.detectChanges();
+    const ref = externalRefInput(root).value;
+    expect(ref).toMatch(/^ADA-\d{8}-[A-Z0-9]{4}$/);
+
+    submit(root);
+    const http = TestBed.inject(HttpTestingController);
+    const first = http.expectOne('/api/orders');
+    expect(first.request.body.externalRef).toBe(ref);
+    first.flush(
+      { title: 'Request failed', status: 500, detail: 'The request could not be completed.' },
+      { status: 500, statusText: 'Server Error' },
+    );
+    fixture.detectChanges();
+
+    submit(root);
+    const second = http.expectOne('/api/orders');
+    expect(second.request.body.externalRef).toBe(ref);
+    second.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+    navigate.mockRestore();
+  });
+
+  it('a fresh form resubmits the same typed ref for the same customer as a replay', () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const http = TestBed.inject(HttpTestingController);
+    const ada = { id: 'c1', name: 'Ada', email: 'ada@example.com' };
+
+    const first = createForm();
+    asHarness(fixture.componentInstance).pickCustomer(ada);
+    fillLine(fixture.componentInstance);
+    setInput(first, 'externalRef', 'PO-1001');
+    fixture.detectChanges();
+    submit(first);
+    const created = http.expectOne('/api/orders');
+    expect(created.request.body.externalRef).toBe('PO-1001');
+    created.flush({ outcome: 'created', message: 'Created.', order: sampleOrder() });
+
+    const second = createForm();
+    asHarness(fixture.componentInstance).pickCustomer(ada);
+    fixture.detectChanges();
+    const suggestion = externalRefInput(second).value;
+    expect(suggestion).toMatch(/^ADA-\d{8}-[A-Z0-9]{4}$/);
+    expect(suggestion).not.toBe('PO-1001');
+    fillLine(fixture.componentInstance);
+    setInput(second, 'externalRef', 'PO-1001');
+    fixture.detectChanges();
+    submit(second);
+    const replay = http.expectOne('/api/orders');
+    expect(replay.request.body.externalRef).toBe('PO-1001');
+    replay.flush({
+      outcome: 'existing',
+      message: 'Order PO-1001 already exists. No changes were made.',
+      order: sampleOrder(),
+    });
+    expect(navigate).toHaveBeenLastCalledWith(['/orders', 'order-1'], {
+      state: {
+        notice: 'Order PO-1001 already exists. No changes were made.',
+        noticeKind: 'warning',
+        noticeOrderId: 'order-1',
+      },
+    });
+    navigate.mockRestore();
   });
 });

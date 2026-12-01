@@ -358,6 +358,60 @@ async function measureLineCardHoverHeights(browser) {
   }
 }
 
+async function assertDetailCardGaps(page, label) {
+  const result = await page.evaluate(() => {
+    const lines = document.querySelector('.lines-card');
+    const meta = document.querySelector('.detail-meta-row');
+    const customer = meta?.querySelector('section.panel');
+    const details = meta?.querySelectorAll('section.panel')[1];
+    const comments = document.querySelector('.detail-stack > section.panel.section');
+    if (
+      !(lines instanceof HTMLElement) ||
+      !(customer instanceof HTMLElement) ||
+      !(details instanceof HTMLElement) ||
+      !(comments instanceof HTMLElement)
+    ) {
+      return { ok: false, reason: 'missing detail cards' };
+    }
+    const linesRect = lines.getBoundingClientRect();
+    const customerRect = customer.getBoundingClientRect();
+    const detailsRect = details.getBoundingClientRect();
+    const commentsRect = comments.getBoundingClientRect();
+    const stacked = customerRect.bottom <= detailsRect.top + 1;
+    const gaps = stacked
+      ? [
+          customerRect.top - linesRect.bottom,
+          detailsRect.top - customerRect.bottom,
+          commentsRect.top - detailsRect.bottom,
+        ]
+      : [
+          customerRect.top - linesRect.bottom,
+          detailsRect.left - customerRect.right,
+          commentsRect.top - Math.max(customerRect.bottom, detailsRect.bottom),
+        ];
+    const rounded = gaps.map((gap) => Math.round(gap * 10) / 10);
+    const min = Math.min(...rounded);
+    const max = Math.max(...rounded);
+    const topsAligned = Math.abs(customerRect.top - detailsRect.top) < 1;
+    const customerShorter = customerRect.height + 1 < detailsRect.height;
+    return {
+      ok: max - min < 1 && (stacked || (topsAligned && customerShorter)),
+      stacked,
+      gaps: rounded,
+      topsAligned,
+      customerShorter,
+      linesBottom: linesRect.bottom,
+      customerTop: customerRect.top,
+      detailsTop: detailsRect.top,
+    };
+  });
+  console.log(`${label} card gaps px:`, result.gaps, result);
+  if (!result.ok) {
+    throw new Error(`${label} card gaps are not equal: ${JSON.stringify(result)}`);
+  }
+  return result;
+}
+
 async function captureDetailShots(browser, orderId) {
   for (const { width, suffix } of [
     { width: 375, suffix: '375' },
@@ -366,11 +420,17 @@ async function captureDetailShots(browser, orderId) {
     await pause(3000);
     const context = await prepContext(browser, width);
     const page = await context.newPage();
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
     await page.goto(`${BASE}/orders/${orderId}`, { waitUntil: 'load' });
     await selectRep(page);
     await assertNoBanners(page, `detail-${suffix} (after load)`);
     await assertNoFab(page, `detail-${suffix}`);
     await page.waitForSelector('table.data-table tbody tr', { timeout: 20_000 });
+    await page.waitForSelector('.detail-stack > section.panel.section');
+    await assertDetailCardGaps(page, `detail-${suffix}`);
+    const gapsFile = path.join(ARTIFACTS, `detail-gaps-${suffix}.png`);
+    await page.screenshot({ path: gapsFile, fullPage: true });
+    console.log('wrote', gapsFile);
 
     if (width === 375) {
       await page.waitForSelector('.detail-meta-row .meta');
@@ -475,6 +535,13 @@ async function main() {
 
   if (process.env.SCREENSHOT_LIST_ONLY === '1') {
     await captureOrdersListBottomShots(browser);
+    await browser.close();
+    return;
+  }
+
+  if (process.env.SCREENSHOT_DETAIL_GAPS_ONLY === '1') {
+    const orderId = await seedScreenshotData();
+    await captureDetailShots(browser, orderId);
     await browser.close();
     return;
   }

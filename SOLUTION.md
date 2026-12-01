@@ -4,7 +4,7 @@ This covers what I built, why, and what I deliberately left out. The short versi
 
 ## Assumptions
 
-- **An external reference belongs to a customer.** I read "client external reference" as the client's own PO number, so two different customers can both send `PO-1001`. Uniqueness is on (customer id, external reference). Making it global would mean changing one index and one lookup.
+- **An external reference belongs to a customer.** It is the client's own PO number, unique per customer, so two different customers can both send `PO-1001`. The new-order form prefills a suggestion and leaves the field editable. Uniqueness is on (customer id, external reference). Making it global would mean changing one index and one lookup.
 - External references are trimmed and compared case-sensitively, because they are identifiers from another system.
 - There is no tax, discount or shipping in the brief, so the total equals the subtotal. They are kept as separate fields so that a later rule has an obvious place to go.
 - One currency per order (a 3-letter ISO code). No currency conversion.
@@ -96,18 +96,18 @@ Customer details on an order are a **snapshot** for intake (the brief's shapes a
 
 New customer ids on the redesigned form are **minted in the browser** (`CUST-` plus eight random alphanumerics). That is fine for the UI path; a direct API call under a fresh id still creates a second order. The form's email reuse warning only nudges reps in the UI.
 
-External refs are unique **per customer** (like PO numbers), so the same ref under a different customer is a new order by design. The same ref with a **different payload** while the order is still Pending becomes an update request (or an owner auto-apply), not a Stripe-style idempotency-key `422`. Reps fix POs by resubmitting. Once the order has left Pending, a different payload returns **`409 Conflict`** with `existingOrderId` and does not edit the order (covered by `SubmitOutcomeHttpTests`).
+External refs are unique **per customer** (like PO numbers). The new-order form prefills a suggestion from the customer and date and leaves the field editable, so a rep can type the client's PO again and get the existing order back. The same ref under a different customer is a new order by design. The same ref with a **different payload** while the order is still Pending becomes an update request (or an owner auto-apply), not a Stripe-style idempotency-key `422`. Reps fix POs by resubmitting. Once the order has left Pending, a different payload returns **`409 Conflict`** with `existingOrderId` and does not edit the order (covered by `SubmitOutcomeHttpTests`).
 
 Form **suggestions** merge a static **demo seed catalogue** (`demo-catalogue.ts`: five customers and ten SKUs for local demos) with distinct values from existing orders (`GET /api/orders`, client-side), deduped by customer id or SKU (order snapshots win on clash). Production would replace the demo file with customer and product endpoints.
 
 ## Testing
 
-Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus **65 Angular unit tests** below.
+Every test protects a business rule I can name. I didn't test framework plumbing, EF mappings, getters or pass-through controllers. **76 backend tests (34 Domain, 11 Application, 31 API)** plus **70 Angular unit tests** below.
 
 - **Domain:** validation rules and caps, rounding edge cases, status transitions and superseding pending requests, revalidation when an update is applied, and fingerprint equivalence (line order, casing, `1.5` vs `1.50`).
 - **Application, on real SQLite:** each submission outcome, replay of an older accepted version, concurrent duplicate create races, parallel identical owner updates (`updated` then `existing`), parallel identical update requests, owner-only decisions, deciding once, accepting one request superseding the others, and the inbox scoped to the order's creator.
 - **HTTP:** response envelope, replay header, `existingOrderId` on non-pending resubmit, UTC `Z` timestamps, status rules and validation shapes, comments, inbox currency snapshots, and rate limits.
-- **Front end:** debounce and fuzzy matcher (pure functions), form catalog helpers, totals preview, outcome banners and error mapping, customer pick/add-new/email-reuse, SKU pick-fill, conditional change comment, and remove line. No snapshot tests.
+- **Front end:** debounce and fuzzy matcher (pure functions), form catalog helpers, totals preview, outcome banners and error mapping, customer pick/add-new/email-reuse, SKU pick-fill, conditional change comment, remove line, currency select, and the external-ref suggestion (regenerates until edited, stays put on retry, and a typed PO on a fresh form replays). No snapshot tests.
 
 Time comes from an injected `TimeProvider`, so tests are deterministic.
 
