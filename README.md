@@ -25,18 +25,19 @@ flowchart TB
 
   subgraph api ["OrderIntake.Api"]
     Endpoints["OrderEndpoints"]
-    RateLimit["Rate limiter reads and writes"]
+    RateLimit["Rate limiter: writes 20/min, reads 60/min"]
     Handler["ApiExceptionHandler"]
     HeaderStaff["HeaderCurrentStaff"]
-    Endpoints --> RateLimit
-    Endpoints --> Handler
-    HeaderStaff --> Endpoints
+    Handler --> RateLimit
+    RateLimit --> Endpoints
   end
 
   subgraph app ["OrderIntake.Application"]
     OrderService["OrderService.SubmitAsync"]
     ICurrentStaff["ICurrentStaff"]
+    IRepo["IOrderRepository"]
     OrderService --> ICurrentStaff
+    OrderService --> IRepo
   end
 
   subgraph domain ["OrderIntake.Domain"]
@@ -53,17 +54,19 @@ flowchart TB
   DB[("orders.db SQLite")]
 
   Interceptor -->|"X-Staff-Id"| DevProxy
-  Interceptor --> Nginx
-  DevProxy --> Endpoints
-  Nginx --> Endpoints
+  Interceptor -->|"X-Staff-Id"| Nginx
+  DevProxy --> Handler
+  Nginx --> Handler
   Endpoints --> OrderService
   OrderService --> Order
   OrderService --> UpdateRequest
-  OrderService --> Repo
+  Repo -.->|implements| IRepo
   DbCtx --> DB
 
+  HeaderStaff -.->|implements| ICurrentStaff
   app -.-> domain
   infra -.-> domain
+  infra -.-> app
   api -.-> app
 ```
 
@@ -88,6 +91,7 @@ sequenceDiagram
     participant REP as OrderRepository
 
     EP->>SVC: SubmitAsync
+    SVC->>SVC: RequireStaffAsync
     SVC->>DOM: Prepare fingerprint
     SVC->>REP: FindTrackedByCustomerAndRefAsync
     alt no row
@@ -100,11 +104,23 @@ sequenceDiagram
             REP-->>SVC: false
             SVC->>REP: reload by customer and ref
             SVC->>SVC: ResolveExistingWithRetryAsync
+            loop up to 3 attempts
+                SVC->>SVC: ResolveExistingAsync
+            end
+            opt exhausted retries
+                SVC-->>EP: 409 repeated concurrent updates
+            end
         end
     else existing row
         SVC->>SVC: ResolveExistingWithRetryAsync
+        loop up to 3 attempts
+            SVC->>SVC: ResolveExistingAsync
+        end
+        opt exhausted retries
+            SVC-->>EP: 409 repeated concurrent updates
+        end
     end
-    Note over SVC,DOM: same fingerprint existing 200<br/>not Pending 409<br/>owner pending updated 200<br/>else updateRequested 202
+    Note over SVC,DOM: 200 existing + Idempotent-Replay<br/>not Pending 409<br/>owner pending updated 200<br/>else updateRequested 202
 ```
 
 ## Prerequisites
