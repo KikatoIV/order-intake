@@ -75,11 +75,11 @@ cd frontend && npm test
 
 `npm test` runs Vitest once and exits. It does not need a browser.
 
-Latest counts on the review-fixes branch: **34** Domain, **11** Application, **31** API (**76** total); **27** Angular unit tests in **8** files.
+Latest counts: **34** Domain, **11** Application, **31** API (**76** total); **34** Angular unit tests in **8** files.
 
 ## Demo
 
-1. Open http://localhost:4200 and pick Ada Okonkwo in the header.
+1. Open http://localhost:4200. On first visit, choose Ada Okonkwo in the centred sales-rep modal (later visits use the header picker).
 2. Create an order with external reference `PO-1001`. The result is created.
 3. Submit the same order again. The message says the order already exists and nothing changes.
 4. Switch to Grace Mensah. Submit `PO-1001` again with a different quantity. The message says the changes were sent to Ada Okonkwo for review. The order itself is unchanged.

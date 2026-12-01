@@ -1,47 +1,85 @@
-<a class="skip-link" href="#content">Skip to content</a>
-<div class="shell">
+<a class="skip-link" href="#content" [attr.inert]="staffModalOpen() ? '' : null">Skip to content</a>
+<div class="shell" [class.shell--fab]="showCreateFab()">
+  @if (staffModalOpen()) {
+    <div class="staff-modal-backdrop" aria-hidden="true"></div>
+  }
   <header class="topbar">
-    <a class="brand" routerLink="/orders">Order intake</a>
-    <div class="topbar-rest">
-      <nav class="nav" aria-label="Primary">
-        <a
-          routerLink="/orders"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: true }"
-          >Orders</a
-        >
-        <a routerLink="/inbox" routerLinkActive="active">
-          Inbox
-          @if (inbox.items().length > 0) {
-            <span class="nav-count">{{ inbox.items().length }}</span>
-            <span class="visually-hidden">pending updates</span>
-          }
-        </a>
-        <a class="btn btn-primary" routerLink="/orders/new">New order</a>
-      </nav>
-      <div class="rep">
-        <label for="sales-rep">Sales rep</label>
-        @if (staff.loaded()) {
-          <select id="sales-rep" [value]="staff.staffId() ?? ''" (change)="onStaff($event)">
-            <option value="" [selected]="!staff.staffId()">Select a sales rep</option>
-            @for (person of staff.staff(); track person.id) {
-              <option [value]="person.id" [selected]="person.id === staff.staffId()">
-                {{ person.name }}
-              </option>
-            }
-          </select>
-        } @else {
-          <select id="sales-rep" disabled>
-            <option value="">Loading sales reps…</option>
-          </select>
+    <a
+      class="brand"
+      routerLink="/orders"
+      [attr.inert]="staffModalOpen() ? '' : null"
+      >Order intake</a
+    >
+    <nav
+      class="nav nav-primary"
+      aria-label="Primary"
+      [attr.inert]="staffModalOpen() ? '' : null"
+    >
+      <a
+        routerLink="/orders"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        >Orders</a
+      >
+      <a routerLink="/inbox" routerLinkActive="active">
+        Inbox
+        @if (inbox.items().length > 0) {
+          <span class="nav-count">{{ inbox.items().length }}</span>
+          <span class="visually-hidden">pending updates</span>
         }
+      </a>
+    </nav>
+    <div
+      #repSlot
+      class="rep-slot"
+      [class.rep-slot--modal]="staffModalOpen()"
+      [class.rep-slot--dock]="!staffModalOpen()"
+      [attr.role]="staffModalOpen() ? 'dialog' : null"
+      [attr.aria-modal]="staffModalOpen() ? 'true' : null"
+      [attr.aria-labelledby]="staffModalOpen() ? 'staff-modal-title' : null"
+    >
+      <div
+        #repInner
+        class="rep-slot-inner"
+        [class.rep-slot-inner--modal]="staffModalOpen()"
+      >
+        @if (staffModalOpen()) {
+          <h2 id="staff-modal-title" class="staff-modal-title">Choose your sales rep</h2>
+        }
+        <div class="rep">
+          <label for="sales-rep">Sales rep</label>
+          @if (staff.loaded()) {
+            <select id="sales-rep" [value]="staff.staffId() ?? ''" (change)="onStaff($event)">
+              <option value="" [selected]="!staff.staffId()">Select a sales rep</option>
+              @for (person of staff.staff(); track person.id) {
+                <option [value]="person.id" [selected]="person.id === staff.staffId()">
+                  {{ person.name }}
+                </option>
+              }
+            </select>
+          } @else {
+            <select id="sales-rep" disabled>
+              <option value="">Loading sales reps…</option>
+            </select>
+          }
+        </div>
       </div>
     </div>
   </header>
   @if (staff.loadError(); as problem) {
-    <p class="banner banner-error" role="alert">{{ problem }}</p>
+    <p class="banner banner-error" role="alert" [attr.inert]="staffModalOpen() ? '' : null">
+      {{ problem }}
+    </p>
   }
-  <main id="content">
+  <main id="content" [attr.inert]="staffModalOpen() ? '' : null">
     <router-outlet />
   </main>
+  @if (showCreateFab()) {
+    <a
+      class="fab-create btn btn-primary"
+      routerLink="/orders/new"
+      [attr.inert]="staffModalOpen() ? '' : null"
+      >Create order</a
+    >
+  }
 </div>
