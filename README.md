@@ -4,6 +4,109 @@ Sales reps submit customer orders and track them. The API stores orders in a SQL
 
 There is no login. The header rep switcher sends `X-Staff-Id`. Design notes are in [SOLUTION.md](SOLUTION.md).
 
+## Architecture
+
+End-to-end path from the Angular UI to SQLite. Locally, `npm start` proxies `/api` to the API (`proxy.conf.json`); in Docker, nginx serves the built app and proxies `/api` to Kestrel on the Compose network (`frontend/nginx.conf`).
+
+```mermaid
+flowchart TB
+  subgraph angular ["Angular frontend"]
+    UI["Standalone components<br/>order-form, order-list, inbox-page"]
+    OrdersApi["OrdersApi"]
+    Interceptor["staffIdInterceptor"]
+    UI --> OrdersApi
+    OrdersApi --> Interceptor
+  end
+
+  subgraph proxy ["API proxy"]
+    DevProxy["proxy.conf.json /api"]
+    Nginx["nginx location /api"]
+  end
+
+  subgraph api ["OrderIntake.Api"]
+    Endpoints["OrderEndpoints"]
+    RateLimit["Rate limiter reads and writes"]
+    Handler["ApiExceptionHandler"]
+    HeaderStaff["HeaderCurrentStaff"]
+    Endpoints --> RateLimit
+    Endpoints --> Handler
+    HeaderStaff --> Endpoints
+  end
+
+  subgraph app ["OrderIntake.Application"]
+    OrderService["OrderService.SubmitAsync"]
+    ICurrentStaff["ICurrentStaff"]
+    OrderService --> ICurrentStaff
+  end
+
+  subgraph domain ["OrderIntake.Domain"]
+    Order["Order"]
+    UpdateRequest["UpdateRequest"]
+  end
+
+  subgraph infra ["OrderIntake.Infrastructure"]
+    DbCtx["OrderDbContext EF Core"]
+    Repo["OrderRepository"]
+    Repo --> DbCtx
+  end
+
+  DB[("orders.db SQLite")]
+
+  Interceptor -->|"X-Staff-Id"| DevProxy
+  Interceptor --> Nginx
+  DevProxy --> Endpoints
+  Nginx --> Endpoints
+  Endpoints --> OrderService
+  OrderService --> Order
+  OrderService --> UpdateRequest
+  OrderService --> Repo
+  DbCtx --> DB
+
+  app -.-> domain
+  infra -.-> domain
+  api -.-> app
+```
+
+`Order.ChangeStatus` allows only the transitions below; setting the current status again is a no-op and does not bump `Version`. Leaving **Pending** supersedes other pending update requests.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Confirmed
+    Pending --> Cancelled
+    Confirmed --> Fulfilled
+    Confirmed --> Cancelled
+```
+
+`POST /api/orders` (`OrderService.SubmitAsync`): prepare and fingerprint in the domain, look up by customer id + external ref, insert on miss, treat a unique-index race as reload-then-decide.
+
+```mermaid
+sequenceDiagram
+    participant EP as OrderEndpoints
+    participant SVC as OrderService
+    participant DOM as Order
+    participant REP as OrderRepository
+
+    EP->>SVC: SubmitAsync
+    SVC->>DOM: Prepare fingerprint
+    SVC->>REP: FindTrackedByCustomerAndRefAsync
+    alt no row
+        SVC->>DOM: Create
+        SVC->>REP: SaveNewAsync
+        alt insert ok
+            REP-->>SVC: true
+            SVC-->>EP: Created 201
+        else unique index violation
+            REP-->>SVC: false
+            SVC->>REP: reload by customer and ref
+            SVC->>SVC: ResolveExistingWithRetryAsync
+        end
+    else existing row
+        SVC->>SVC: ResolveExistingWithRetryAsync
+    end
+    Note over SVC,DOM: same fingerprint existing 200<br/>not Pending 409<br/>owner pending updated 200<br/>else updateRequested 202
+```
+
 ## Prerequisites
 
 - .NET 8 SDK
